@@ -8,6 +8,7 @@ import { RentStrip } from "@/components/rent-strip";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
+import { VideoLink } from "@/components/video-link";
 import {
   buildGroceryList,
   dayLabel,
@@ -63,6 +64,7 @@ function Dashboard() {
   );
 
   const recipes = (day?.recipeIds ?? []).map((id) => recipesById[id]).filter(Boolean);
+  const withVideo = recipes.filter((r): r is NonNullable<typeof r> => !!r?.videoUrl?.trim());
   const totalTime = recipes.reduce((sum, r) => sum + (r?.prepMin ?? 0) + (r?.cookMin ?? 0), 0);
 
   return (
@@ -145,6 +147,23 @@ function Dashboard() {
               </Button>
             </div>
           </section>
+
+          {/* Only dishes with a saved video: a search link for the rest would
+              look like a video and be a guess. */}
+          {withVideo.length ? (
+            <section className="surface-card p-4">
+              <h3 className="font-bold">Video</h3>
+              <div className="mt-3 space-y-2">
+                {withVideo.map((r) => (
+                  <VideoLink
+                    key={r.id}
+                    url={r.videoUrl!.trim()}
+                    {...(withVideo.length > 1 ? { title: r.title } : {})}
+                  />
+                ))}
+              </div>
+            </section>
+          ) : null}
 
           <section className="surface-card p-4">
             <div className="flex items-center justify-between gap-3">

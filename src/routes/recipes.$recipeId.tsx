@@ -28,7 +28,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { RecipeEditor } from "@/components/recipe-editor";
 import { Button } from "@/components/ui/button";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { VideoLink } from "@/components/video-link";
 import {
   formatQty,
   formatUpdatedAt,
@@ -87,6 +87,11 @@ function RecipeDetail() {
     scaleIngredient(i, servings, recipe.baseServings),
   );
   const updated = formatUpdatedAt(recipe.updatedAt);
+  const video = recipe.videoUrl?.trim() || null;
+  // A recipe typed in or imported has no web page behind it — its source is
+  // "Home kitchen" and its link is empty, which made the button below reload
+  // this same page and look broken. Only a real address gets a button.
+  const original = /^https?:\/\//i.test(recipe.sourceUrl.trim()) ? recipe.sourceUrl.trim() : null;
 
   return (
     <Screen>
@@ -218,101 +223,119 @@ function RecipeDetail() {
         </div>
       </div>
 
-      <Tabs defaultValue="shopping" className="mt-5">
-        <TabsList className="grid h-12 w-full grid-cols-3 rounded-full">
-          <TabsTrigger value="shopping" className="rounded-full">
-            Shopping
-          </TabsTrigger>
-          <TabsTrigger value="prep" className="rounded-full">
-            Prep
-          </TabsTrigger>
-          <TabsTrigger value="cook" className="rounded-full">
-            Cook
-          </TabsTrigger>
-        </TabsList>
+      {/* One page to read top to bottom, rather than tabs: a cook wants the
+          ingredients, the prep and the method in view together, and tabs hid
+          two of the three behind a control that was easy to miss. The bar
+          jumps between them on a long recipe. */}
+      <nav className="sticky top-0 z-10 -mx-1 mt-5 flex gap-2 bg-background/95 px-1 py-2 backdrop-blur">
+        {[
+          ["ingredients", "Ingredients"],
+          ["prep", "Prep"],
+          ["cook", "Cook"],
+          ...(video ? [["video", "Video"]] : []),
+        ].map(([id, label]) => (
+          <a
+            key={id}
+            href={`#${id}`}
+            className="flex-1 rounded-full bg-surface-2 py-2 text-center text-sm font-bold"
+          >
+            {label}
+          </a>
+        ))}
+      </nav>
 
-        <TabsContent value="shopping" className="mt-4 space-y-4">
-          <div className="flex items-center justify-between gap-3 rounded-2xl bg-surface-2 px-4 py-3">
-            <p className="text-sm font-semibold text-muted-foreground">
-              Tap + to send an item to the grocery cart
-            </p>
-            <Button
-              size="sm"
-              className="rounded-full"
-              onClick={() => {
-                ingredients.forEach((i) =>
-                  store.addToCart({
-                    name: i.name,
-                    qty: Math.round(i.qty * 100) / 100,
-                    unit: i.unit,
-                    category: i.category,
-                    recipeTitle: recipe.title,
-                  }),
-                );
-                toast.success(`All items added for ${recipe.title}`);
-              }}
-            >
-              Add all
-            </Button>
-          </div>
-          {CATEGORIES.map(({ id, label, emoji }) => {
-            const items = ingredients.filter((i) => i.category === id);
-            if (!items.length) return null;
-            return (
-              <section key={id} className="surface-card overflow-hidden">
-                <h2 className="bg-surface-2 px-4 py-2.5 text-sm font-bold">
-                  {emoji} {label}
-                </h2>
-                <ul>
-                  {items.map((i) => (
-                    <li
-                      key={i.name}
-                      className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3 border-b border-border px-4 py-2.5 text-sm last:border-0"
+      <section id="ingredients" className="mt-3 scroll-mt-16 space-y-4">
+        <h2 className="text-lg font-bold">Ingredients</h2>
+        <div className="flex items-center justify-between gap-3 rounded-2xl bg-surface-2 px-4 py-3">
+          <p className="text-sm font-semibold text-muted-foreground">
+            Tap + to send an item to the grocery cart
+          </p>
+          <Button
+            size="sm"
+            className="rounded-full"
+            onClick={() => {
+              ingredients.forEach((i) =>
+                store.addToCart({
+                  name: i.name,
+                  qty: Math.round(i.qty * 100) / 100,
+                  unit: i.unit,
+                  category: i.category,
+                  recipeTitle: recipe.title,
+                }),
+              );
+              toast.success(`All items added for ${recipe.title}`);
+            }}
+          >
+            Add all
+          </Button>
+        </div>
+        {CATEGORIES.map(({ id, label, emoji }) => {
+          const items = ingredients.filter((i) => i.category === id);
+          if (!items.length) return null;
+          return (
+            <section key={id} className="surface-card overflow-hidden">
+              <h2 className="bg-surface-2 px-4 py-2.5 text-sm font-bold">
+                {emoji} {label}
+              </h2>
+              <ul>
+                {items.map((i) => (
+                  <li
+                    key={i.name}
+                    className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3 border-b border-border px-4 py-2.5 text-sm last:border-0"
+                  >
+                    <span className="min-w-0 truncate">
+                      {i.name}
+                      {i.staple ? (
+                        <span className="ml-2 text-xs text-muted-foreground">pantry staple</span>
+                      ) : null}
+                    </span>
+                    <span className="shrink-0 font-bold text-primary">
+                      {formatQty(i.qty, i.unit)}
+                    </span>
+                    <Button
+                      variant="secondary"
+                      size="icon"
+                      className="h-9 w-9 shrink-0 rounded-full"
+                      aria-label={`Add ${i.name} to grocery cart`}
+                      onClick={() => {
+                        store.addToCart({
+                          name: i.name,
+                          qty: Math.round(i.qty * 100) / 100,
+                          unit: i.unit,
+                          category: i.category,
+                          recipeTitle: recipe.title,
+                        });
+                        toast.success(
+                          `${i.name} ${formatQty(i.qty, i.unit)} added for ${recipe.title}`,
+                        );
+                      }}
                     >
-                      <span className="min-w-0 truncate">
-                        {i.name}
-                        {i.staple ? (
-                          <span className="ml-2 text-xs text-muted-foreground">pantry staple</span>
-                        ) : null}
-                      </span>
-                      <span className="shrink-0 font-bold text-primary">
-                        {formatQty(i.qty, i.unit)}
-                      </span>
-                      <Button
-                        variant="secondary"
-                        size="icon"
-                        className="h-9 w-9 shrink-0 rounded-full"
-                        aria-label={`Add ${i.name} to grocery cart`}
-                        onClick={() => {
-                          store.addToCart({
-                            name: i.name,
-                            qty: Math.round(i.qty * 100) / 100,
-                            unit: i.unit,
-                            category: i.category,
-                            recipeTitle: recipe.title,
-                          });
-                          toast.success(
-                            `${i.name} ${formatQty(i.qty, i.unit)} added for ${recipe.title}`,
-                          );
-                        }}
-                      >
-                        <Plus className="h-4 w-4" />
-                      </Button>
-                    </li>
-                  ))}
-                </ul>
-              </section>
-            );
-          })}
-        </TabsContent>
+                      <Plus className="h-4 w-4" />
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          );
+        })}
+      </section>
 
-        <TabsContent value="prep" className="mt-4">
-          <StepList steps={recipe.prepSteps} />
-        </TabsContent>
-        <TabsContent value="cook" className="mt-4">
-          <StepList steps={recipe.cookSteps} />
-        </TabsContent>
-      </Tabs>
+      <section id="prep" className="mt-6 scroll-mt-16">
+        <h2 className="mb-3 text-lg font-bold">Preparation</h2>
+        <StepList steps={recipe.prepSteps} empty="No preparation steps saved for this dish." />
+      </section>
+
+      <section id="cook" className="mt-6 scroll-mt-16">
+        <h2 className="mb-3 text-lg font-bold">Cooking</h2>
+        <StepList steps={recipe.cookSteps} empty="No cooking steps saved for this dish." />
+      </section>
+
+      {video ? (
+        <section id="video" className="mt-6 scroll-mt-16">
+          <h2 className="mb-3 text-lg font-bold">Video</h2>
+          <VideoLink url={video} />
+        </section>
+      ) : null}
 
       <div className="mt-6 grid gap-2">
         <Button
@@ -322,11 +345,13 @@ function RecipeDetail() {
         >
           Cook this tonight
         </Button>
-        <Button asChild variant="outline" size="lg" className="h-12 rounded-full text-base">
-          <a href={recipe.sourceUrl} target="_blank" rel="noreferrer noopener">
-            <ExternalLink className="mr-2 h-4 w-4" /> Original recipe on {recipe.sourceName}
-          </a>
-        </Button>
+        {original && original !== video ? (
+          <Button asChild variant="outline" size="lg" className="h-12 rounded-full text-base">
+            <a href={original} target="_blank" rel="noreferrer noopener">
+              <ExternalLink className="mr-2 h-4 w-4" /> Original recipe on {recipe.sourceName}
+            </a>
+          </Button>
+        ) : null}
 
         {/* At the bottom and behind a confirm: destructive, and easy to hit by
             accident anywhere nearer the top. */}
@@ -372,9 +397,16 @@ function RecipeDetail() {
  * Steps as a cook reads them: one action a line, with the action and any
  * time or heat setting picked out so the eye finds them without reading.
  */
-function StepList({ steps }: { steps: string[] }) {
+function StepList({ steps, empty }: { steps: string[]; empty: string }) {
   const [done, setDone] = useState<number[]>([]);
   const lines = useMemo(() => splitSteps(steps), [steps]);
+  if (!lines.length) {
+    return (
+      <p className="rounded-2xl bg-surface-2 px-4 py-3 text-sm text-muted-foreground">
+        {empty} Tap the pencil at the top to add them.
+      </p>
+    );
+  }
   return (
     <ol className="space-y-2">
       {lines.map((step, i) => {

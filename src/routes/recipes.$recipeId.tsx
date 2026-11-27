@@ -27,6 +27,7 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { RecipeEditor } from "@/components/recipe-editor";
+import { RecipeNotes } from "@/components/recipe-notes";
 import { Button } from "@/components/ui/button";
 import { VideoLink } from "@/components/video-link";
 import {
@@ -227,8 +228,9 @@ function RecipeDetail() {
           ingredients, the prep and the method in view together, and tabs hid
           two of the three behind a control that was easy to miss. The bar
           jumps between them on a long recipe. */}
-      <nav className="sticky top-0 z-10 -mx-1 mt-5 flex gap-2 bg-background/95 px-1 py-2 backdrop-blur">
+      <nav className="sticky top-0 z-10 -mx-1 mt-5 flex gap-1.5 bg-background/95 px-1 py-2 backdrop-blur">
         {[
+          ["notes", "Notes"],
           ["ingredients", "Ingredients"],
           ["prep", "Prep"],
           ["cook", "Cook"],
@@ -237,14 +239,19 @@ function RecipeDetail() {
           <a
             key={id}
             href={`#${id}`}
-            className="flex-1 rounded-full bg-surface-2 py-2 text-center text-sm font-bold"
+            className="flex-auto whitespace-nowrap rounded-full bg-surface-2 px-2 py-2 text-center text-xs font-bold sm:text-sm"
           >
             {label}
           </a>
         ))}
       </nav>
 
-      <section id="ingredients" className="mt-3 scroll-mt-16 space-y-4">
+      <section id="notes" className="mt-3 scroll-mt-16">
+        <h2 className="mb-3 text-lg font-bold">Notes</h2>
+        <RecipeNotes recipeRef={recipe.id} title={recipe.title} />
+      </section>
+
+      <section id="ingredients" className="mt-6 scroll-mt-16 space-y-4">
         <h2 className="text-lg font-bold">Ingredients</h2>
         <div className="flex items-center justify-between gap-3 rounded-2xl bg-surface-2 px-4 py-3">
           <p className="text-sm font-semibold text-muted-foreground">

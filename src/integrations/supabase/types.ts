@@ -796,6 +796,41 @@ export type Database = {
           },
         ]
       }
+      recipe_notes: {
+        Row: {
+          body: string
+          created_at: string
+          created_by: string | null
+          household_id: string
+          id: string
+          recipe_ref: string
+        }
+        Insert: {
+          body: string
+          created_at?: string
+          created_by?: string | null
+          household_id: string
+          id?: string
+          recipe_ref: string
+        }
+        Update: {
+          body?: string
+          created_at?: string
+          created_by?: string | null
+          household_id?: string
+          id?: string
+          recipe_ref?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "recipe_notes_household_id_fkey"
+            columns: ["household_id"]
+            isOneToOne: false
+            referencedRelation: "households"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       recipe_ratings: {
         Row: {
           household_id: string

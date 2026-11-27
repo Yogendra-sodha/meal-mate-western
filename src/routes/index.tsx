@@ -8,6 +8,7 @@ import { RentStrip } from "@/components/rent-strip";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Button } from "@/components/ui/button";
 import { Progress } from "@/components/ui/progress";
+import { TonightNotes } from "@/components/recipe-notes";
 import { VideoLink } from "@/components/video-link";
 import {
   buildGroceryList,
@@ -147,6 +148,8 @@ function Dashboard() {
               </Button>
             </div>
           </section>
+
+          <TonightNotes recipes={recipes.map((r) => ({ id: r!.id, title: r!.title }))} />
 
           {/* Only dishes with a saved video: a search link for the rest would
               look like a video and be a guess. */}

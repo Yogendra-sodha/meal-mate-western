@@ -34,6 +34,8 @@ const inputSchema = z.object({
   mimeType: z.string(),
   /** what is on the shopping list, so lines can be matched back to it */
   listNames: z.array(z.string()).default([]),
+  /** a till slip, or a flyer or shelf tag advertising prices */
+  kind: z.enum(["receipt", "flyer"]).default("receipt"),
 });
 
 /**
@@ -110,8 +112,9 @@ export const scanReceipt = createServerFn({ method: "POST" })
         _source: "receipt",
       });
 
-    const { buildReceiptPrompt } = await import("@/lib/ai/prompt.server");
-    const prompt = buildReceiptPrompt(data.listNames);
+    const { buildReceiptPrompt, buildFlyerPrompt } = await import("@/lib/ai/prompt.server");
+    const prompt =
+      data.kind === "flyer" ? buildFlyerPrompt(data.listNames) : buildReceiptPrompt(data.listNames);
 
     // "This model is currently experiencing high demand" is far and away the
     // most common way a scan fails, and it is not a reason to give up: the

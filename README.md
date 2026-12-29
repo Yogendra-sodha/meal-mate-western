@@ -421,6 +421,23 @@ Build this as a real production-quality application, not just a demo. Use clean 
 highest priority meal plaanning and setting what to eat for whole week 
 what to bring and how much to bring
 
+## Cart beta
+
+A second version of the grocery page at `/grocery-beta`, over the same list as
+the current one: ticking an item in either ticks it in both.
+
+- **Price memory** — scanned receipts, flyers and typed prices are kept per
+  item, store and day (`item_prices`), compared per lb, per litre or each.
+- **Split** — picks the cheapest one, two or three stops. An extra stop has to
+  save the amount set under Your stores. Logic in `src/lib/cart/split.ts`.
+- **Sending** — Walmart gets a filled cart from products picked once per item,
+  ShopRite and Stop and Shop an Instacart list (needs `INSTACART_API_KEY`), and
+  every store a WhatsApp list.
+- **Notes** — what is due to be bought again, and prices that moved 10% or more.
+
+Needs `supabase/migrations/20261229090000_cart_beta_prices.sql`. Until it is run
+the page works as a plain list and says what is missing.
+
 ## Stack
 
 - **Frontend** — React + TanStack Start (SSR), Tailwind, deployed on Vercel

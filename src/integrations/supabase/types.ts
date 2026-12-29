@@ -796,6 +796,132 @@ export type Database = {
           },
         ]
       }
+      cart_item_prefs: {
+        Row: {
+          household_id: string
+          item_key: string
+          pinned_store: string | null
+          updated_at: string
+          walmart_base_qty: number | null
+          walmart_base_unit: string | null
+          walmart_item_id: string | null
+        }
+        Insert: {
+          household_id: string
+          item_key: string
+          pinned_store?: string | null
+          updated_at?: string
+          walmart_base_qty?: number | null
+          walmart_base_unit?: string | null
+          walmart_item_id?: string | null
+        }
+        Update: {
+          household_id?: string
+          item_key?: string
+          pinned_store?: string | null
+          updated_at?: string
+          walmart_base_qty?: number | null
+          walmart_base_unit?: string | null
+          walmart_item_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "cart_item_prefs_household_id_fkey"
+            columns: ["household_id"]
+            isOneToOne: false
+            referencedRelation: "households"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      cart_settings: {
+        Row: {
+          household_id: string
+          min_saving: number
+          stores: Json
+          updated_at: string
+        }
+        Insert: {
+          household_id: string
+          min_saving?: number
+          stores?: Json
+          updated_at?: string
+        }
+        Update: {
+          household_id?: string
+          min_saving?: number
+          stores?: Json
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "cart_settings_household_id_fkey"
+            columns: ["household_id"]
+            isOneToOne: true
+            referencedRelation: "households"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      item_prices: {
+        Row: {
+          base_qty: number
+          base_unit: string
+          created_at: string
+          created_by: string | null
+          household_id: string
+          id: string
+          item_key: string
+          item_name: string
+          loose: boolean
+          price: number
+          printed_name: string
+          seen_on: string
+          source: string
+          store: string
+        }
+        Insert: {
+          base_qty: number
+          base_unit: string
+          created_at?: string
+          created_by?: string | null
+          household_id: string
+          id?: string
+          item_key: string
+          item_name: string
+          loose?: boolean
+          price: number
+          printed_name?: string
+          seen_on?: string
+          source?: string
+          store: string
+        }
+        Update: {
+          base_qty?: number
+          base_unit?: string
+          created_at?: string
+          created_by?: string | null
+          household_id?: string
+          id?: string
+          item_key?: string
+          item_name?: string
+          loose?: boolean
+          price?: number
+          printed_name?: string
+          seen_on?: string
+          source?: string
+          store?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "item_prices_household_id_fkey"
+            columns: ["household_id"]
+            isOneToOne: false
+            referencedRelation: "households"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       recipe_notes: {
         Row: {
           body: string

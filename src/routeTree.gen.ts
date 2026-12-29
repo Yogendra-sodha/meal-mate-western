@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AdminRouteImport } from './routes/admin'
 import { Route as GroceryRouteImport } from './routes/grocery'
+import { Route as GroceryBetaRouteImport } from './routes/grocery-beta'
 import { Route as PantryRouteImport } from './routes/pantry'
 import { Route as PlannerRouteImport } from './routes/planner'
 import { Route as StatsRouteImport } from './routes/stats'
@@ -31,6 +32,11 @@ const AdminRoute = AdminRouteImport.update({
 const GroceryRoute = GroceryRouteImport.update({
   id: '/grocery',
   path: '/grocery',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const GroceryBetaRoute = GroceryBetaRouteImport.update({
+  id: '/grocery-beta',
+  path: '/grocery-beta',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PantryRoute = PantryRouteImport.update({
@@ -63,6 +69,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/admin': typeof AdminRoute
   '/grocery': typeof GroceryRoute
+  '/grocery-beta': typeof GroceryBetaRoute
   '/pantry': typeof PantryRoute
   '/planner': typeof PlannerRoute
   '/stats': typeof StatsRoute
@@ -73,6 +80,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/admin': typeof AdminRoute
   '/grocery': typeof GroceryRoute
+  '/grocery-beta': typeof GroceryBetaRoute
   '/pantry': typeof PantryRoute
   '/planner': typeof PlannerRoute
   '/stats': typeof StatsRoute
@@ -84,6 +92,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/admin': typeof AdminRoute
   '/grocery': typeof GroceryRoute
+  '/grocery-beta': typeof GroceryBetaRoute
   '/pantry': typeof PantryRoute
   '/planner': typeof PlannerRoute
   '/stats': typeof StatsRoute
@@ -96,6 +105,7 @@ export interface FileRouteTypes {
     | '/'
     | '/admin'
     | '/grocery'
+    | '/grocery-beta'
     | '/pantry'
     | '/planner'
     | '/stats'
@@ -106,6 +116,7 @@ export interface FileRouteTypes {
     | '/'
     | '/admin'
     | '/grocery'
+    | '/grocery-beta'
     | '/pantry'
     | '/planner'
     | '/stats'
@@ -116,6 +127,7 @@ export interface FileRouteTypes {
     | '/'
     | '/admin'
     | '/grocery'
+    | '/grocery-beta'
     | '/pantry'
     | '/planner'
     | '/stats'
@@ -127,6 +139,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AdminRoute: typeof AdminRoute
   GroceryRoute: typeof GroceryRoute
+  GroceryBetaRoute: typeof GroceryBetaRoute
   PantryRoute: typeof PantryRoute
   PlannerRoute: typeof PlannerRoute
   StatsRoute: typeof StatsRoute
@@ -155,6 +168,13 @@ declare module '@tanstack/react-router' {
       path: '/grocery'
       fullPath: '/grocery'
       preLoaderRoute: typeof GroceryRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/grocery-beta': {
+      id: '/grocery-beta'
+      path: '/grocery-beta'
+      fullPath: '/grocery-beta'
+      preLoaderRoute: typeof GroceryBetaRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/pantry': {
@@ -199,6 +219,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AdminRoute: AdminRoute,
   GroceryRoute: GroceryRoute,
+  GroceryBetaRoute: GroceryBetaRoute,
   PantryRoute: PantryRoute,
   PlannerRoute: PlannerRoute,
   StatsRoute: StatsRoute,
@@ -208,3 +229,13 @@ const rootRouteChildren: RootRouteChildren = {
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
+
+import type { getRouter } from './router.tsx'
+import type { startInstance } from './start.ts'
+declare module '@tanstack/react-start' {
+  interface Register {
+    ssr: true
+    router: Awaited<ReturnType<typeof getRouter>>
+    config: Awaited<ReturnType<typeof startInstance.getOptions>>
+  }
+}

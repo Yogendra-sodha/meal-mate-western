@@ -60,6 +60,12 @@ export const parsedReceiptSchema = z.object({
    */
   totalStated: z.boolean(),
   lines: z.array(receiptLineSchema).max(120),
+  /**
+   * The lines as printed, before repeats are folded together. A price needs
+   * these: two packs of different sizes merged into one line have a sum that
+   * is no longer the price of anything.
+   */
+  printed: z.array(receiptLineSchema).max(120),
 });
 
 export const receiptResultSchema = z.discriminatedUnion("ok", [
@@ -129,6 +135,8 @@ function normaliseReceipt(raw: unknown, listNames: string[] = []): ParsedReceipt
   }
 
   const total = clamp(r["total"], 0, 1000000);
+  // Copied, because merging adds into the lines it is given.
+  const printed = lines.map((line) => ({ ...line }));
   return {
     store: String(r["store"] ?? "")
       .trim()
@@ -137,6 +145,7 @@ function normaliseReceipt(raw: unknown, listNames: string[] = []): ParsedReceipt
     // A total of zero is not a total, whatever the model claimed.
     totalStated: r["totalStated"] === true && total > 0,
     lines: mergeDuplicates(lines),
+    printed,
   };
 }
 

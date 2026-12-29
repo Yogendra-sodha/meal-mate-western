@@ -7,7 +7,7 @@ import { matchedListNames, unmatchedLines, type ReceiptLine } from "@/lib/ai/rec
 import { scanReceipt, type ScanRefusal } from "@/lib/ai/receipt.functions";
 import { shrinkImage } from "@/lib/images";
 
-const MESSAGES: Record<ScanRefusal, string> = {
+export const SCAN_MESSAGES: Record<ScanRefusal, string> = {
   not_configured: "Receipt scanning is not set up yet — no model key is configured.",
   no_household: "Join a household first.",
   disabled: "The admin has turned the AI features off.",
@@ -30,6 +30,8 @@ export interface ScannedReceipt {
   matched: string[];
   /** bought, but not on the list */
   extras: ReceiptLine[];
+  /** every line as printed, before repeats are folded together */
+  printed: ReceiptLine[];
   lineCount: number;
 }
 
@@ -74,7 +76,7 @@ export function ReceiptScanner({
       });
 
       if (!result.ok) {
-        const base = MESSAGES[result.refusal] ?? "Could not read the receipt.";
+        const base = SCAN_MESSAGES[result.refusal] ?? "Could not read the receipt.";
         // A busy model already says everything useful; the provider's own
         // wording underneath only repeats it at greater length.
         toast.error(
@@ -92,6 +94,7 @@ export function ReceiptScanner({
         total: receipt.totalStated ? receipt.total : null,
         matched,
         extras: rest,
+        printed: receipt.printed,
         lineCount: receipt.lines.length,
       });
 

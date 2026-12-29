@@ -64,18 +64,24 @@ function CartBeta() {
   /** how many stops, once chosen by hand; null follows the recommendation */
   const [stops, setStops] = useState<number | null>(null);
 
-  // Where each thing was last bought, newest shop first.
+  const enabled = useMemo(
+    () => book.stores.filter((s) => s.enabled).map((s) => s.name),
+    [book.stores],
+  );
+
+  // Where each thing was last bought, newest shop first, among the stores
+  // being considered: a one-off trip elsewhere should not hide the usual one.
   const usual = useMemo(() => {
     const map = new Map<string, string>();
     for (const trip of book.past) {
-      if (!trip.store) continue;
+      if (!trip.store || !enabled.includes(trip.store)) continue;
       for (const item of trip.items) {
         const key = itemKey(item.name);
         if (!map.has(key)) map.set(key, trip.store);
       }
     }
     return map;
-  }, [book.past]);
+  }, [book.past, enabled]);
 
   // Ticked items stay in the plan. Leaving them out would re-plan the rest
   // with every tick, and move things between stores halfway down an aisle.
@@ -92,10 +98,11 @@ function CartBeta() {
             usual: usual.get(key),
           };
         }),
-        book.stores.filter((s) => s.enabled).map((s) => s.name),
+        enabled,
         book.prices,
+        book.minSaving,
       ),
-    [rows, book.prefs, book.stores, book.prices, usual],
+    [rows, book.prefs, enabled, book.prices, book.minSaving, usual],
   );
   const best = useMemo(() => recommend(plans, book.minSaving), [plans, book.minSaving]);
   const plan = plans.find((p) => p.stores.length === stops) ?? best;
@@ -205,13 +212,15 @@ function CartBeta() {
       {plan ? (
         <section className="surface-card mb-4 p-4">
           <h2 className="font-bold">
-            {plan.stores
-              .map((s) => `${s} for ${plan.assignments.filter((a) => a.store === s).length}`)
-              .join(", ")}
+            {plan.stores.length
+              ? plan.stores
+                  .map((s) => `${s} for ${plan.assignments.filter((a) => a.store === s).length}`)
+                  .join(", ")
+              : "No stores picked yet"}
           </h2>
           <p className="mt-0.5 text-sm text-muted-foreground">
             {plan.priced === 0
-              ? "No prices to compare yet. Scan a receipt from each store and the split appears here."
+              ? "No prices saved yet, so items go where you last bought them. Scan a receipt from each store to compare prices."
               : `About ${money(plan.total)} for the ${plan.priced} of ${rows.length} items with a price there.${
                   saving >= 0.01 ? ` Saves about ${money(saving)} over one stop.` : ""
                 }`}
@@ -247,17 +256,19 @@ function CartBeta() {
       )}
 
       <div className="space-y-4">
-        {plan?.stores.map((name) => {
-          const here = plan.assignments.flatMap((a) => {
+        {/* "" gathers what has no store yet, and shows only when something does. */}
+        {[...(plan?.stores ?? []), ""].map((name) => {
+          const here = (plan?.assignments ?? []).flatMap((a) => {
             const row = a.store === name ? rows.find((r) => r.id === a.itemId) : undefined;
             return row ? [{ row, assignment: a }] : [];
           });
+          if (!here.length) return null;
           const subtotal = here.reduce((n, h) => n + (h.assignment.cost ?? 0), 0);
           return (
-            <section key={name} className="surface-card overflow-hidden">
+            <section key={name || "none"} className="surface-card overflow-hidden">
               <div className="flex items-center justify-between gap-3 bg-surface-2 px-4 py-2.5">
                 <h2 className="min-w-0 truncate text-sm font-bold">
-                  🛒 {name} ({here.length})
+                  {name ? `🛒 ${name}` : "❔ No store yet"} ({here.length})
                 </h2>
                 {subtotal > 0 ? (
                   <span className="shrink-0 text-sm font-bold text-primary">
@@ -396,7 +407,9 @@ function ItemRow({
             })}
           </span>
         ) : (
-          <span className="block text-xs text-muted-foreground">No price yet, tap to add</span>
+          <span className="block text-xs text-muted-foreground">
+            {assignment.store ? "No price yet, tap to add" : "Tap to pick a store or add a price"}
+          </span>
         )}
       </button>
       <button

@@ -73,12 +73,13 @@ export interface SplitItem {
   key: string;
   need: Amount | null;
   pinned?: string | undefined;
-  /** where it was last bought, used only when no price says otherwise */
+  /** where it was last bought, which decides when no store has a price */
   usual?: string | undefined;
 }
 
 export interface Assignment {
   itemId: string;
+  /** "" when neither a price nor a past shop says where to buy it */
   store: string;
   /** null when no price at this store can be worked out */
   cost: number | null;
@@ -90,8 +91,10 @@ export interface SplitPlan {
   /** estimated bill for the items that have a price at their store */
   total: number;
   priced: number;
-  /** what plans are ranked on: the total, with unknown prices assumed dear */
+  /** the total with unknown prices assumed dear, comparable between plans */
   score: number;
+  /** what plans are ranked on: the score, plus a charge for breaking habits */
+  rank: number;
 }
 
 /**
@@ -101,11 +104,17 @@ export interface SplitPlan {
  * side by side. So where a plan's stores have no price for an item but some
  * other store does, it is counted at the dearest known price: a shop is never
  * made to look cheap by what is not known about it.
+ *
+ * An item nobody has a price for goes where it was last bought. Leaving that
+ * store out is charged `minSaving` per item, so habit is worth a stop unless
+ * prices say otherwise. With no past shop either it is left without a store:
+ * putting it in one would read as advice there is nothing behind.
  */
 export function planSplits(
   items: SplitItem[],
   stores: string[],
   prices: PriceRecord[],
+  minSaving: number,
 ): SplitPlan[] {
   if (!items.length) return [];
   const pinned = [...new Set(items.map((i) => i.pinned).filter((s): s is string => !!s))];
@@ -127,6 +136,7 @@ export function planSplits(
     let total = 0;
     let score = 0;
     let priced = 0;
+    let offHabit = 0;
     items.forEach((item, i) => {
       const known = costs[i]!;
       let store = item.pinned;
@@ -142,11 +152,16 @@ export function planSplits(
         score += cost;
         priced += 1;
       } else if (known.size) score += Math.max(...known.values());
-      if (!store) unknown.push(i);
+      if (!store && !known.size) {
+        const usual = item.usual && all.includes(item.usual) ? item.usual : "";
+        if (usual && !chosen.includes(usual)) offHabit += 1;
+        else store = usual;
+      }
+      if (store === undefined) unknown.push(i);
       assignments.push({ itemId: item.id, store: store ?? "", cost: cost ?? null });
     });
-    // Unpriced items follow habit if that store is on the route, and otherwise
-    // go to the stop already doing the most, which is the least extra trouble.
+    // What this route has no answer for, though another would: habit if that
+    // store is on it, or the stop already doing the most.
     const count = (s: string) => assignments.filter((a) => a.store === s).length;
     const main = [...chosen].sort((a, b) => count(b) - count(a))[0]!;
     for (const i of unknown) {
@@ -161,6 +176,7 @@ export function planSplits(
       total,
       priced,
       score,
+      rank: score + offHabit * Math.max(minSaving, 1),
     };
   };
 
@@ -170,8 +186,8 @@ export function planSplits(
     const held = best.get(plan.stores.length);
     if (
       !held ||
-      plan.score < held.score - 0.005 ||
-      (Math.abs(plan.score - held.score) <= 0.005 && plan.priced > held.priced)
+      plan.rank < held.rank - 0.005 ||
+      (Math.abs(plan.rank - held.rank) <= 0.005 && plan.priced > held.priced)
     )
       best.set(plan.stores.length, plan);
   };
@@ -194,7 +210,7 @@ export function recommend(plans: SplitPlan[], minSaving: number): SplitPlan | nu
       continue;
     }
     const extra = plan.stores.length - pick.stores.length;
-    if (pick.score - plan.score >= Math.max(minSaving, 0.01) * extra) pick = plan;
+    if (pick.rank - plan.rank >= Math.max(minSaving, 0.01) * extra) pick = plan;
   }
   return pick;
 }

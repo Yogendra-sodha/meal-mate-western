@@ -29,7 +29,7 @@ export function StoreActions({
 }) {
   if (!rows.length) return null;
   const phone = book.stores.find((s) => s.name === store)?.phone ?? "";
-  const text = `*${store}*\n${rows.map((r) => `• ${r.name} — ${formatQty(r.qty, r.unit)}`).join("\n")}`;
+  const text = `*${store || "Grocery list"}*\n${rows.map((r) => `• ${r.name} — ${formatQty(r.qty, r.unit)}`).join("\n")}`;
 
   return (
     <div className="flex flex-wrap gap-2 border-t border-border px-4 py-3">

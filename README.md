@@ -430,6 +430,8 @@ the current one: ticking an item in either ticks it in both.
   item, store and day (`item_prices`), compared per lb, per litre or each.
 - **Split** — picks the cheapest one, two or three stops. An extra stop has to
   save the amount set under Your stores. Logic in `src/lib/cart/split.ts`.
+- **Walmart prices** — looked up through SerpApi (`SERPAPI_KEY`), one search per
+  item, at most once a week. The product is confirmed once, then remembered.
 - **Sending** — Walmart gets a filled cart from products picked once per item,
   ShopRite and Stop and Shop an Instacart list (needs `INSTACART_API_KEY`), and
   every store a WhatsApp list.

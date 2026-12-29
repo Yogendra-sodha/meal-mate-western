@@ -232,6 +232,21 @@ export function usePriceBook() {
         });
         return settle(error, "that choice");
       },
+      /** remembers looked-up products, leaving each item's chosen store alone */
+      saveWalmartProducts: async (products: { key: string; id: string; pack: Amount | null }[]) => {
+        if (!hid || !products.length) return false;
+        const { error } = await supabase.from("cart_item_prefs").upsert(
+          products.map((p) => ({
+            household_id: hid,
+            item_key: p.key,
+            walmart_item_id: p.id,
+            walmart_base_qty: p.pack?.qty ?? null,
+            walmart_base_unit: p.pack?.unit ?? null,
+            updated_at: new Date().toISOString(),
+          })),
+        );
+        return settle(error, "the Walmart products");
+      },
       saveSettings: async (stores: StoreSetting[], minSaving: number) => {
         if (!hid) return false;
         const { error } = await supabase.from("cart_settings").upsert({

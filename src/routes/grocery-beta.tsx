@@ -9,6 +9,7 @@ import { ItemDialog } from "@/components/cart-beta/item-dialog";
 import { NudgeList } from "@/components/cart-beta/nudge-list";
 import { PriceReviewDialog, type PriceReview } from "@/components/cart-beta/price-review-dialog";
 import { StoreActions } from "@/components/cart-beta/store-actions";
+import { WalmartPrices } from "@/components/cart-beta/walmart-prices";
 import { StoresDialog } from "@/components/cart-beta/stores-dialog";
 import { AddItemDialog, EditAmountDialog, FinishShopDialog } from "@/components/grocery-dialogs";
 import { GroceryVersionSwitch } from "@/components/grocery-version-switch";
@@ -95,7 +96,11 @@ function CartBeta() {
             key,
             need: toBase(r.qty, r.unit),
             pinned: book.prefs[key]?.pinnedStore,
-            usual: usual.get(key),
+            // Failing a past shop, somewhere known to sell it: a price that
+            // cannot be compared still says that much.
+            usual:
+              usual.get(key) ??
+              latestByStore(book.prices, key).find((p) => enabled.includes(p.store))?.store,
           };
         }),
         enabled,
@@ -184,6 +189,9 @@ function CartBeta() {
             onScanned={(r) => setReview({ source: "flyer", store: r.store, lines: r.printed })}
           />
         )}
+        {!book.missing && !book.loading && rows.length && enabled.includes("Walmart") ? (
+          <WalmartPrices rows={rows} book={book} today={today} />
+        ) : null}
         {bought > 0 ? (
           <Button
             className="h-10 w-full rounded-full"
@@ -220,7 +228,7 @@ function CartBeta() {
           </h2>
           <p className="mt-0.5 text-sm text-muted-foreground">
             {plan.priced === 0
-              ? "No prices saved yet, so items go where you last bought them. Scan a receipt from each store to compare prices."
+              ? "No prices saved yet, so items go where you last bought them. Scan a receipt from each store, or get Walmart prices, to compare."
               : `About ${money(plan.total)} for the ${plan.priced} of ${rows.length} items with a price there.${
                   saving >= 0.01 ? ` Saves about ${money(saving)} over one stop.` : ""
                 }`}

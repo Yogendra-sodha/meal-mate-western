@@ -874,6 +874,7 @@ export type Database = {
           item_key: string
           item_name: string
           loose: boolean
+          pack_count: number
           price: number
           printed_name: string
           seen_on: string
@@ -890,6 +891,7 @@ export type Database = {
           item_key: string
           item_name: string
           loose?: boolean
+          pack_count?: number
           price: number
           printed_name?: string
           seen_on?: string
@@ -906,6 +908,7 @@ export type Database = {
           item_key?: string
           item_name?: string
           loose?: boolean
+          pack_count?: number
           price?: number
           printed_name?: string
           seen_on?: string

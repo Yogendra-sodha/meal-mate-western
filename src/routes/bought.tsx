@@ -41,6 +41,16 @@ const day = (iso: string) =>
 
 const amountOf = (p: PriceRecord) => ({ qty: p.baseQty, unit: p.baseUnit });
 
+/**
+ * How many packs a purchase was. The receipt's count when it has one, or the
+ * filed shop's, which holds bare numbers only for things counted off a receipt.
+ */
+function countOf({ paid, qty, unit }: Buy): number {
+  if (!paid || paid.loose) return 1;
+  if (paid.count > 1) return paid.count;
+  return unit === "" && qty && Number.isInteger(qty) ? qty : 1;
+}
+
 function unitPrice(p: PriceRecord): string | null {
   if (p.baseUnit === "pack") return null;
   const per = perUnit(p.price, amountOf(p));
@@ -95,6 +105,12 @@ function Bought() {
         }
       />
 
+      {book.missing || book.loading ? null : (
+        <div className="mb-4">
+          <ReceiptUpload book={book} />
+        </div>
+      )}
+
       <div className="relative mb-3">
         <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
         <Input
@@ -134,12 +150,6 @@ function Bought() {
           {spent > 0 ? `, ${money(spent)} in all` : ""}.
         </p>
       ) : null}
-
-      {book.missing || book.loading ? null : (
-        <div className="mb-4">
-          <ReceiptUpload book={book} />
-        </div>
-      )}
 
       <MissingSizes prices={book.prices.filter((p) => p.baseUnit === "pack")} book={book} />
 
@@ -214,7 +224,7 @@ function ItemEntry({
           <span className="block truncate text-xs text-muted-foreground">
             {last
               ? `${last.store || "Store not noted"} • ${day(last.on)}${
-                  item.buys.length > 1 ? ` • ${item.buys.length}×` : ""
+                  item.buys.length > 1 ? ` • ${item.buys.length} trips` : ""
                 }`
               : "Not bought, only looked up"}
           </span>
@@ -227,7 +237,10 @@ function ItemEntry({
         <span className="text-right tabular-nums">
           {last?.paid ? (
             <>
-              <span className="block font-bold">{money(last.paid.price)}</span>
+              <span className="block font-bold">
+                {money(last.paid.price)}
+                {countOf(last) > 1 ? ` × ${countOf(last)}` : ""}
+              </span>
               <span className="block text-xs text-muted-foreground">
                 {unitPrice(last.paid) ?? "size?"}
               </span>
@@ -265,6 +278,7 @@ function ItemEntry({
 
 function BuyLine({ buy }: { buy: Buy }) {
   const { paid } = buy;
+  const count = countOf(buy);
   return (
     <li className="grid grid-cols-[minmax(0,1fr)_auto] gap-3">
       <span className="min-w-0">
@@ -280,9 +294,11 @@ function BuyLine({ buy }: { buy: Buy }) {
             <span className="block font-semibold">
               {money(paid.price)}
               {paid.baseUnit === "pack" ? "" : ` for ${formatAmount(amountOf(paid))}`}
+              {count > 1 ? ` × ${count}` : ""}
             </span>
             <span className="block text-xs text-muted-foreground">
               {unitPrice(paid) ?? "pack size not known"}
+              {count > 1 ? ` • ${money(paid.price * count)} in all` : ""}
             </span>
           </>
         ) : (

@@ -10,6 +10,8 @@ export interface PriceRecord {
   baseQty: number;
   baseUnit: BaseUnit;
   loose: boolean;
+  /** how many were bought at that price */
+  count: number;
   seenOn: string;
   source: string;
 }

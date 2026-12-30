@@ -13,6 +13,8 @@ import { toISODate } from "@/lib/planning";
 
 export const CART_MIGRATION = "20261229090000_cart_beta_prices.sql";
 
+const COUNT_MIGRATION = "20261230090000_item_price_count.sql";
+
 export interface StoreSetting {
   name: string;
   enabled: boolean;
@@ -33,6 +35,8 @@ export interface NewPrice {
   price: number;
   amount: Amount;
   loose: boolean;
+  /** how many were bought, when more than one */
+  count?: number;
   source: "receipt" | "flyer" | "manual";
   /** when it was seen, for anything but today */
   seenOn?: string;
@@ -173,6 +177,8 @@ async function loadBook(householdId: string): Promise<Book> {
       baseQty: Number(p.base_qty),
       baseUnit: p.base_unit as BaseUnit,
       loose: p.loose,
+      // Absent until its migration is run.
+      count: Number(p.pack_count ?? 1),
       seenOn: p.seen_on,
       source: p.source,
     })),
@@ -248,6 +254,7 @@ export function usePriceBook() {
         base_qty: e.amount.qty,
         base_unit: e.amount.unit,
         loose: e.loose,
+        pack_count: e.count ?? 1,
         seen_on: e.seenOn ?? today,
         source: e.source,
       });
@@ -255,11 +262,23 @@ export function usePriceBook() {
         const row = toRow(e);
         const id = `${row.item_key}|${row.store}|${row.base_unit}|${row.seen_on}`;
         const held = rows.get(id);
-        if (!held || row.price / row.base_qty < held.price / held.base_qty) rows.set(id, row);
+        // The same pack twice, under two names until just now, is two of it.
+        if (held && held.price === row.price && held.base_qty === row.base_qty)
+          held.pack_count += row.pack_count;
+        else if (!held || row.price / row.base_qty < held.price / held.base_qty) rows.set(id, row);
       }
-      const { error } = await supabase.from("item_prices").upsert([...rows.values()], {
-        onConflict: "household_id,item_key,store,seen_on,base_unit",
-      });
+      const onConflict = "household_id,item_key,store,seen_on,base_unit";
+      let { error } = await supabase.from("item_prices").upsert([...rows.values()], { onConflict });
+      if (error?.code === "PGRST204" && error.message.includes("pack_count")) {
+        // The app deploys before the migration is run. The prices are worth
+        // keeping without their quantities, but not without saying so.
+        ({ error } = await supabase.from("item_prices").upsert(
+          [...rows.values()].map(({ pack_count: _, ...row }) => row),
+          { onConflict },
+        ));
+        if (!error && [...rows.values()].some((r) => r.pack_count > 1))
+          toast.warning(`Quantities were not kept: run ${COUNT_MIGRATION} in Supabase first`);
+      }
       if (error) return settle(error, "the prices");
       // The same purchase saved earlier without its size, now that it has one.
       const replaced = unsizedTwins(

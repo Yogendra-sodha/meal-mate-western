@@ -22,7 +22,8 @@ import type { PriceBook } from "@/hooks/use-price-book";
 import type { ReceiptLine } from "@/lib/ai/receipt-schema";
 import { storeName } from "@/lib/cart/names";
 import type { PriceRecord } from "@/lib/cart/split";
-import { money, perUnit, priceOnLine } from "@/lib/cart/units";
+import { groupReceiptLines, type ReceiptGroup } from "@/lib/cart/receipt-lines";
+import { money, perUnit } from "@/lib/cart/units";
 import { toISODate } from "@/lib/planning";
 
 export interface PriceReview {
@@ -39,6 +40,8 @@ interface Entry {
   price: string;
   size: SizeText;
   loose: boolean;
+  /** how many were bought, as typed */
+  count: string;
   keep: boolean;
   /** where a size came from when the paper did not give one */
   guess?: "remembered" | "estimated" | undefined;
@@ -56,6 +59,9 @@ const FIELD_UNIT: Record<string, string> = {
   ml: "ml",
   l: "L",
 };
+
+/** At least one, whatever is typed: it was on the receipt. */
+const readCount = (text: string) => Math.min(999, Math.max(1, Math.round(Number(text)) || 1));
 
 /**
  * A pack size for a line that prints none: what this store's same product was
@@ -82,8 +88,11 @@ function fillSize(
     : null;
 }
 
-function toEntry(line: ReceiptLine, store: string, prices: PriceRecord[]): Entry {
-  const { price, amount, loose } = priceOnLine(line);
+function toEntry(
+  { line, price, amount, loose, count }: ReceiptGroup,
+  store: string,
+  prices: PriceRecord[],
+): Entry {
   // A weighed line reads as the till printed it, not as grams.
   const unit = loose ? FIELD_UNIT[line.unit.toLowerCase().replace(/\./g, "").trim()] : undefined;
   return {
@@ -92,6 +101,7 @@ function toEntry(line: ReceiptLine, store: string, prices: PriceRecord[]): Entry
     price: price.toFixed(2),
     size: unit ? { qty: String(line.qty), unit } : sizeText(amount),
     loose,
+    count: String(count),
     keep: true,
     ...(amount.unit === "pack" ? fillSize(line, store, prices) : null),
   };
@@ -121,9 +131,7 @@ export function PriceReviewDialog({
   const [date, setDate] = useState(review.date ?? today);
   const [saving, setSaving] = useState(false);
   const [entries, setEntries] = useState<Entry[]>(() =>
-    review.lines
-      .filter((l) => l.price > 0)
-      .map((l) => toEntry(l, storeName(review.store), book.prices)),
+    groupReceiptLines(review.lines).map((g) => toEntry(g, storeName(review.store), book.prices)),
   );
 
   const patch = (i: number, p: Partial<Entry>) =>
@@ -154,6 +162,8 @@ export function PriceReviewDialog({
               price,
               amount,
               loose: e.loose,
+              // An advertised "2 for $5" was not bought twice.
+              count: review.source === "receipt" ? readCount(e.count) : 1,
               source: review.source,
               seenOn: date,
             },
@@ -244,6 +254,20 @@ export function PriceReviewDialog({
                       aria-label="Item name"
                       onChange={(ev) => patch(i, { name: ev.target.value })}
                     />
+                    {e.keep && !e.loose && review.source === "receipt" ? (
+                      <label className="flex shrink-0 items-center gap-1 text-sm font-bold text-muted-foreground">
+                        ×
+                        <Input
+                          type="number"
+                          inputMode="numeric"
+                          min={1}
+                          value={e.count}
+                          aria-label={`${e.name}: how many`}
+                          className="w-14 text-center text-foreground"
+                          onChange={(ev) => patch(i, { count: ev.target.value })}
+                        />
+                      </label>
+                    ) : null}
                   </div>
                   {e.keep ? (
                     <div className="mt-2 grid grid-cols-[5.5rem_minmax(0,1fr)] gap-2">
@@ -271,6 +295,9 @@ export function PriceReviewDialog({
                   <p className="mt-1.5 truncate text-xs text-muted-foreground">
                     {e.printed}
                     {per ? ` • ${money(per.value)}/${per.label}` : ""}
+                    {readCount(e.count) > 1 && review.source === "receipt"
+                      ? ` • ${money(Number(e.price) * readCount(e.count))} in all`
+                      : ""}
                   </p>
                 </li>
               );

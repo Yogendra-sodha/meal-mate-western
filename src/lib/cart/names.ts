@@ -7,7 +7,24 @@
 const SAME: Record<string, string[]> = {
   yoghurt: ["yogurt", "curd", "dahi", "plain yogurt", "thick yoghurt", "sour yoghurt"],
   bhindi: ["okra"],
-  "coriander leaves": ["cilantro", "coriander", "fresh coriander", "dhania leaves"],
+  // Dhana on its own is the leaves in this house; the seeds and the powder are
+  // always written out in full.
+  "coriander leaves": [
+    "cilantro",
+    "coriander",
+    "fresh coriander",
+    "fresh cilantro",
+    "dhana",
+    "dhania",
+    "dhaniya",
+    "lila dhana",
+    "green dhana",
+    "kothmir",
+    "dhania leaves",
+    "dhana leaves",
+  ],
+  "methi leaves": ["methi", "fresh methi", "lili methi", "fenugreek leaves"],
+  "kasuri methi": ["kasoori methi", "dried fenugreek leaves"],
   capsicum: ["bell pepper", "green bell pepper", "green pepper"],
   "green chilli": ["thai chilli", "indian chilli", "green chilli pepper", "chilli pepper"],
   maida: ["all purpose flour", "all-purpose flour"],
@@ -33,7 +50,8 @@ const SAME: Record<string, string[]> = {
   potato: ["russet potato", "potatoes"],
 };
 
-function base(name: string): string {
+/** A name in lower-case singular words, before any synonym is applied. */
+export function baseName(name: string): string {
   return name
     .toLowerCase()
     .replace(/\([^)]*\)/g, " ")
@@ -53,12 +71,12 @@ function base(name: string): string {
 
 const LOOKUP = new Map<string, string>();
 for (const [main, others] of Object.entries(SAME)) {
-  for (const other of others) LOOKUP.set(base(other), base(main));
+  for (const other of others) LOOKUP.set(baseName(other), baseName(main));
 }
 
 /** What two spellings of the same thing have in common. */
 export function itemKey(name: string): string {
-  const key = base(name) || name.toLowerCase().trim();
+  const key = baseName(name) || name.toLowerCase().trim();
   return (LOOKUP.get(key) ?? key).slice(0, 120);
 }
 

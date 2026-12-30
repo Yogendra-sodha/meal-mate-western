@@ -116,11 +116,10 @@ export const scanReceipt = createServerFn({ method: "POST" })
     const prompt =
       data.kind === "flyer" ? buildFlyerPrompt(data.listNames) : buildReceiptPrompt(data.listNames);
 
-    // "This model is currently experiencing high demand" is far and away the
-    // most common way a scan fails, and it is not a reason to give up: the
-    // other provider is configured and is almost never busy at the same
-    // moment. Only a busy refusal moves on — a bad key or a wrong model id
-    // would fail the same way twice, so those stop here.
+    // One model failing is not a reason to give up: the others are configured
+    // and rarely fail at the same moment. That goes for a refused key or a
+    // retired model id as well as for a busy one, since the next model has its
+    // own of both.
     let completion;
     let used = providers[0]!;
     let lastError: unknown;
@@ -132,8 +131,8 @@ export const scanReceipt = createServerFn({ method: "POST" })
         break;
       } catch (error) {
         lastError = error;
-        if (!isBusyError(error)) break;
-        console.warn(`[ai] ${candidate.model} was busy, trying the next provider`);
+        const { status, detail } = error as { status?: number; detail?: string };
+        console.warn(`[ai] ${candidate.model} failed (${status ?? "no status"}): ${detail ?? ""}`);
       }
     }
 

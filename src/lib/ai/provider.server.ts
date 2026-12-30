@@ -57,10 +57,23 @@ export function geminiFinishReason(reason: string | undefined): string {
  * each attempt is what makes room for the second: without it one hung call
  * eats the entire budget and the fallback never runs.
  *
- * This is the figure for reading text or a photograph, where an answer in
- * twenty seconds is a slow one.
+ * This is the figure for reading text, where an answer in twenty seconds is a
+ * slow one.
  */
 const ATTEMPT_TIMEOUT_MS = 20000;
+
+/**
+ * The same, for a photograph.
+ *
+ * Photographs used to share the figure above, and a receipt was lost to it: a
+ * long slip is a hundred lines of JSON to write out after thinking about each,
+ * and both models were cut off part-way. Three attempts at this length still
+ * finish well inside what the platform lets a video import take.
+ */
+const IMAGE_TIMEOUT_MS = 45000;
+
+/** Room for a long receipt's lines on top of the thinking that precedes them. */
+const IMAGE_MAX_OUTPUT_TOKENS = 12000;
 
 /**
  * The same, for watching a video, which is a different kind of wait.
@@ -443,10 +456,11 @@ class GeminiImageProvider implements ImageProvider {
           ],
           generationConfig: {
             responseMimeType: "application/json",
-            maxOutputTokens: MAX_OUTPUT_TOKENS,
+            maxOutputTokens: IMAGE_MAX_OUTPUT_TOKENS,
           },
         }),
       },
+      IMAGE_TIMEOUT_MS,
     );
 
     if (!response.ok) {
@@ -531,27 +545,31 @@ class OpenAiImageProvider implements ImageProvider {
   }
 
   private post(system: string, imageBase64: string, mimeType: string, tokenLimitKey: string) {
-    return fetchWithTimeout(`${this.baseUrl.replace(/\/$/, "")}/chat/completions`, {
-      method: "POST",
-      headers: { "content-type": "application/json", authorization: `Bearer ${this.apiKey}` },
-      body: JSON.stringify({
-        model: this.model,
-        [tokenLimitKey]: MAX_OUTPUT_TOKENS,
-        messages: [
-          { role: "system", content: system },
-          {
-            role: "user",
-            content: [
-              { type: "text", text: "Read this receipt into the JSON object described above." },
-              // Inline bytes travel as a data URL on this API, not as a field
-              // of their own the way Gemini takes them.
-              { type: "image_url", image_url: { url: `data:${mimeType};base64,${imageBase64}` } },
-            ],
-          },
-        ],
-        response_format: { type: "json_object" },
-      }),
-    });
+    return fetchWithTimeout(
+      `${this.baseUrl.replace(/\/$/, "")}/chat/completions`,
+      {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${this.apiKey}` },
+        body: JSON.stringify({
+          model: this.model,
+          [tokenLimitKey]: IMAGE_MAX_OUTPUT_TOKENS,
+          messages: [
+            { role: "system", content: system },
+            {
+              role: "user",
+              content: [
+                { type: "text", text: "Read this receipt into the JSON object described above." },
+                // Inline bytes travel as a data URL on this API, not as a field
+                // of their own the way Gemini takes them.
+                { type: "image_url", image_url: { url: `data:${mimeType};base64,${imageBase64}` } },
+              ],
+            },
+          ],
+          response_format: { type: "json_object" },
+        }),
+      },
+      IMAGE_TIMEOUT_MS,
+    );
   }
 }
 
@@ -577,8 +595,15 @@ export type ImageProviderChoice = "gemini" | "openai";
 export function getImageProviders(prefer: ImageProviderChoice = "gemini"): ImageProvider[] {
   const both =
     prefer === "openai" ? (["openai", "gemini"] as const) : (["gemini", "openai"] as const);
-  const built = both.map((choice) => buildImageProvider(choice));
-  return built.filter((p): p is ImageProvider => p !== null);
+  const built = both
+    .map((choice) => buildImageProvider(choice))
+    .filter((p): p is ImageProvider => p !== null);
+  // Last, the quickest model there is a key for. It reads a little less well,
+  // and is there for when the better ones are too slow to read at all.
+  const key = process.env["GEMINI_API_KEY"];
+  const quick = GEMINI_VIDEO_MODELS[0]!;
+  if (key && !built.some((p) => p.model === quick)) built.push(new GeminiImageProvider(key, quick));
+  return built;
 }
 
 function buildImageProvider(choice: ImageProviderChoice): ImageProvider | null {

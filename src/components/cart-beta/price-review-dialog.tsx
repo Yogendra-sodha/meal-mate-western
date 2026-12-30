@@ -69,10 +69,13 @@ function toEntry(line: ReceiptLine): Entry {
 export function PriceReviewDialog({
   review,
   book,
+  onSaved,
   onClose,
 }: {
   review: PriceReview;
   book: PriceBook;
+  onSaved: (count: number, store: string) => void;
+  /** closed without saving */
   onClose: () => void;
 }) {
   const [store, setStore] = useState(storeName(review.store));
@@ -116,8 +119,7 @@ export function PriceReviewDialog({
     const ok = await book.savePrices(prices);
     setSaving(false);
     if (!ok) return;
-    toast.success(`Remembered ${prices.length} ${prices.length === 1 ? "price" : "prices"}`);
-    onClose();
+    onSaved(prices.length, storeName(store));
   };
 
   return (

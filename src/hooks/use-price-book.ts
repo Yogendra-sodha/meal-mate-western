@@ -8,6 +8,7 @@ import { itemKey, storeName } from "@/lib/cart/names";
 import type { PastBuy } from "@/lib/cart/nudges";
 import type { PriceRecord } from "@/lib/cart/split";
 import type { Amount, BaseUnit } from "@/lib/cart/units";
+import type { WalmartMatch } from "@/lib/cart/walmart-results";
 import { toISODate } from "@/lib/planning";
 
 export const CART_MIGRATION = "20261229090000_cart_beta_prices.sql";
@@ -33,6 +34,25 @@ export interface NewPrice {
   amount: Amount;
   loose: boolean;
   source: "receipt" | "flyer" | "manual";
+}
+
+export interface WalmartPick {
+  name: string;
+  match: WalmartMatch;
+  size: Amount | null;
+}
+
+export function toPrice({ name, match, size }: WalmartPick): NewPrice {
+  return {
+    name,
+    printedName: match.title,
+    store: "Walmart",
+    price: match.price,
+    amount: size ?? { qty: 1, unit: "pack" },
+    loose: false,
+    // Advertised rather than paid, the same as a price off a flyer.
+    source: "flyer",
+  };
 }
 
 const DEFAULT_STORES: StoreSetting[] = [
@@ -182,39 +202,46 @@ export function usePriceBook() {
     [client, hid],
   );
 
+  const prefs = query.data?.prefs;
+
+  const savePrices = useCallback(
+    async (entries: NewPrice[]) => {
+      if (!hid) return false;
+      const today = toISODate(new Date());
+      // One row per item, store, day and kind of unit. Two sizes of one
+      // thing on one receipt keep the better value of the two; sending both
+      // would make Postgres refuse the whole batch.
+      const rows = new Map<string, ReturnType<typeof toRow>>();
+      const toRow = (e: NewPrice) => ({
+        household_id: hid,
+        item_key: itemKey(e.name),
+        item_name: e.name.trim().slice(0, 120),
+        printed_name: e.printedName ?? "",
+        store: storeName(e.store),
+        price: e.price,
+        base_qty: e.amount.qty,
+        base_unit: e.amount.unit,
+        loose: e.loose,
+        seen_on: today,
+        source: e.source,
+      });
+      for (const e of entries) {
+        const row = toRow(e);
+        const id = `${row.item_key}|${row.store}|${row.base_unit}`;
+        const held = rows.get(id);
+        if (!held || row.price / row.base_qty < held.price / held.base_qty) rows.set(id, row);
+      }
+      const { error } = await supabase.from("item_prices").upsert([...rows.values()], {
+        onConflict: "household_id,item_key,store,seen_on,base_unit",
+      });
+      return settle(error, "the prices");
+    },
+    [hid, settle],
+  );
+
   const actions = useMemo(
     () => ({
-      savePrices: async (entries: NewPrice[]) => {
-        if (!hid) return false;
-        const today = toISODate(new Date());
-        // One row per item, store, day and kind of unit. Two sizes of one
-        // thing on one receipt keep the better value of the two; sending both
-        // would make Postgres refuse the whole batch.
-        const rows = new Map<string, ReturnType<typeof toRow>>();
-        const toRow = (e: NewPrice) => ({
-          household_id: hid,
-          item_key: itemKey(e.name),
-          item_name: e.name.trim().slice(0, 120),
-          printed_name: e.printedName ?? "",
-          store: storeName(e.store),
-          price: e.price,
-          base_qty: e.amount.qty,
-          base_unit: e.amount.unit,
-          loose: e.loose,
-          seen_on: today,
-          source: e.source,
-        });
-        for (const e of entries) {
-          const row = toRow(e);
-          const id = `${row.item_key}|${row.store}|${row.base_unit}`;
-          const held = rows.get(id);
-          if (!held || row.price / row.base_qty < held.price / held.base_qty) rows.set(id, row);
-        }
-        const { error } = await supabase.from("item_prices").upsert([...rows.values()], {
-          onConflict: "household_id,item_key,store,seen_on,base_unit",
-        });
-        return settle(error, "the prices");
-      },
+      savePrices,
       removePrice: async (id: string) => {
         const { error } = await supabase.from("item_prices").delete().eq("id", id);
         return settle(error, "that change");
@@ -232,20 +259,40 @@ export function usePriceBook() {
         });
         return settle(error, "that choice");
       },
-      /** remembers looked-up products, leaving each item's chosen store alone */
-      saveWalmartProducts: async (products: { key: string; id: string; pack: Amount | null }[]) => {
-        if (!hid || !products.length) return false;
+      /**
+       * Remembers which Walmart product each item is, and its price.
+       *
+       * Where an item changes product, the looked-up prices of the old one go:
+       * kept, they would read as this one having gone up or down.
+       */
+      saveWalmartPicks: async (picks: WalmartPick[]) => {
+        if (!hid || !picks.length) return false;
         const { error } = await supabase.from("cart_item_prefs").upsert(
-          products.map((p) => ({
+          picks.map((p) => ({
             household_id: hid,
-            item_key: p.key,
-            walmart_item_id: p.id,
-            walmart_base_qty: p.pack?.qty ?? null,
-            walmart_base_unit: p.pack?.unit ?? null,
+            item_key: itemKey(p.name),
+            walmart_item_id: p.match.id,
+            walmart_base_qty: p.size?.qty ?? null,
+            walmart_base_unit: p.size?.unit ?? null,
             updated_at: new Date().toISOString(),
           })),
         );
-        return settle(error, "the Walmart products");
+        if (error) return settle(error, "the Walmart products");
+        const changed = picks
+          .map((p) => ({ key: itemKey(p.name), id: p.match.id }))
+          .filter(({ key, id }) => prefs?.[key]?.walmartId && prefs[key].walmartId !== id)
+          .map(({ key }) => key);
+        if (changed.length) {
+          const { error: stale } = await supabase
+            .from("item_prices")
+            .delete()
+            .eq("household_id", hid)
+            .eq("store", "Walmart")
+            .eq("source", "flyer")
+            .in("item_key", changed);
+          if (stale) return settle(stale, "the new Walmart price");
+        }
+        return savePrices(picks.map(toPrice));
       },
       saveSettings: async (stores: StoreSetting[], minSaving: number) => {
         if (!hid) return false;
@@ -258,7 +305,7 @@ export function usePriceBook() {
         return settle(error, "the stores");
       },
     }),
-    [hid, settle],
+    [hid, settle, savePrices, prefs],
   );
 
   return {

@@ -7,10 +7,8 @@ import {
   WALMART_BATCH,
   type WalmartMatch,
   walmartQuery,
+  type WalmartRefusal,
 } from "@/lib/cart/walmart-results";
-
-export type WalmartRefusal =
-  "not_configured" | "no_household" | "bad_key" | "out_of_searches" | "search_error";
 
 export type WalmartResult =
   | { ok: true; found: { name: string; matches: WalmartMatch[] }[]; refusal?: WalmartRefusal }
@@ -21,6 +19,8 @@ const inputSchema = z.object({
     .array(
       z.object({
         name: z.string().min(1).max(120),
+        /** the shopper's own words, in place of the ones worked out here */
+        query: z.string().trim().min(1).max(100).optional(),
         unit: z.enum(["g", "ml", "each", "pack"]).nullable(),
       }),
     )
@@ -60,7 +60,7 @@ export const walmartSearch = createServerFn({ method: "POST" })
     const storeId = process.env["SERPAPI_WALMART_STORE_ID"]?.trim();
 
     const search = async (item: (typeof data.items)[number]) => {
-      const query = walmartQuery(item.name);
+      const query = item.query ?? walmartQuery(item.name);
       const url = new URL("/search.json", base);
       url.searchParams.set("engine", "walmart");
       url.searchParams.set("query", query);

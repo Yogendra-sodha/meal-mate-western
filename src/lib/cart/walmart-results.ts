@@ -1,4 +1,4 @@
-import { itemKey } from "./names";
+import { baseName, itemKey } from "./names";
 import { type Amount, type BaseUnit, packSizeIn, toBase } from "./units";
 
 /** Few enough at once that a slow search still fits one request's time. */
@@ -23,6 +23,12 @@ const SEARCH_AS: Record<string, string> = Object.fromEntries(
     capsicum: "fresh green bell pepper",
     "coriander leaves": "fresh cilantro",
     "mint leaves": "fresh mint",
+    "methi leaves": "fresh fenugreek leaves",
+    "kasuri methi": "kasuri methi dried fenugreek leaves",
+    "processed cheese": "american cheese slices",
+    cheese: "american cheese slices",
+    "curry leaves": "fresh curry leaves",
+    "mixed vegetables": "frozen mixed vegetables",
     "green chilli": "fresh serrano pepper",
     "french beans": "fresh green beans",
     maida: "all purpose flour",
@@ -87,9 +93,21 @@ function sizeOf(title: string, price: number, perUnit: unknown): Amount | null {
   return { ...worked, qty: Math.round(worked.qty * 10) / 10 };
 }
 
+/**
+ * Words that turn an ingredient into something made from it.
+ *
+ * "Cheese" finds cheese dip and "tomato" finds tomato soup, and both share
+ * every word searched for. A title with one of these is put behind the rest
+ * unless the word was asked for.
+ */
+const MADE_FROM =
+  /\b(?:seasoning|sauce|dip|melt|snack|chip|cracker|soup|dressing|candy|juice|drink|flavou?red|curry|masala|meal|kit|mix|powder|ground|seed|dal|dried|dehydrated|roasted|canned|pickle|supplement|capsule|oil|spread|puffs?)s?\b/gi;
+
+// Plain words, not itemKey: that would turn "all purpose flour" into "maida"
+// and then look for a title saying maida.
 const words = (s: string) =>
   new Set(
-    itemKey(s)
+    baseName(s)
       .split(/[^a-z0-9]+/)
       .filter((w) => w.length > 2),
   );
@@ -109,7 +127,9 @@ export function readWalmartResults(
 ): WalmartMatch[] {
   const list = (payload as { organic_results?: unknown } | null)?.organic_results;
   if (!Array.isArray(list)) return [];
-  const wanted = [...words(query)].filter((w) => w !== "fresh");
+  const asked = words(query);
+  const wanted = [...asked].filter((w) => w !== "fresh");
+  const wantsFresh = asked.has("fresh");
 
   const scored = list.flatMap((raw: unknown, order) => {
     if (!raw || typeof raw !== "object") return [];
@@ -126,7 +146,10 @@ export function readWalmartResults(
     const image = String(r["thumbnail"] ?? "");
     const has = words(title);
     const hits = wanted.filter((w) => has.has(w)).length;
+    const other = (title.match(MADE_FROM) ?? []).some((w) => !asked.has(baseName(w)));
     const score =
+      (other ? -10 : 0) +
+      (wantsFresh && has.has("fresh") ? 3 : 0) +
       (hits * 2 >= wanted.length ? 8 : 0) +
       (r["seller_name"] === "Walmart.com" ? 4 : 0) +
       (unit && size?.unit === unit ? 2 : 0) +
@@ -150,3 +173,14 @@ export function readWalmartResults(
     .slice(0, 6)
     .map((s) => s.match);
 }
+
+export type WalmartRefusal =
+  "not_configured" | "no_household" | "bad_key" | "out_of_searches" | "search_error";
+
+export const WALMART_MESSAGES: Record<WalmartRefusal, string> = {
+  not_configured: "Walmart prices need a SerpApi key: add SERPAPI_KEY in Vercel, then redeploy.",
+  no_household: "Join a household first.",
+  bad_key: "SerpApi did not accept the key. Check SERPAPI_KEY in Vercel.",
+  out_of_searches: "Out of free searches for this hour or this month. Try again later.",
+  search_error: "Some Walmart searches did not answer. Tap again to retry those.",
+};

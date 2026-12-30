@@ -3,6 +3,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import { readSize, SizeFields, sizeText } from "@/components/cart-beta/size-fields";
+import { WalmartSearch } from "@/components/cart-beta/walmart-search";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -18,6 +19,7 @@ import type { PriceBook } from "@/hooks/use-price-book";
 import { walmartId, walmartSearchUrl } from "@/lib/cart/links";
 import { itemKey } from "@/lib/cart/names";
 import { formatAmount, money, perUnit } from "@/lib/cart/units";
+import type { WalmartMatch } from "@/lib/cart/walmart-results";
 import { formatQty, shortDayLabel } from "@/lib/planning";
 
 /** Everything known about one item: its prices, its store, its Walmart product. */
@@ -42,6 +44,21 @@ export function ItemDialog({
   const [size, setSize] = useState({ qty: "1", unit: "lb" });
   const [product, setProduct] = useState(pref.walmartId ?? "");
   const [pack, setPack] = useState(() => sizeText(pref.walmartPack));
+
+  const [matches, setMatches] = useState<WalmartMatch[]>([]);
+  const [saving, setSaving] = useState(false);
+  const current = history.find((p) => p.store === "Walmart" && p.source === "flyer");
+
+  const pick = async (match: WalmartMatch) => {
+    setSaving(true);
+    const ok = await book.saveWalmartPicks([{ name: row.name, match, size: match.size }]);
+    setSaving(false);
+    if (!ok) return;
+    setMatches([]);
+    setProduct(match.id);
+    setPack(sizeText(match.size ?? undefined));
+    toast.success("Walmart product and price saved");
+  };
 
   const addPrice = async () => {
     const amount = readSize(size);
@@ -179,33 +196,77 @@ export function ItemDialog({
         </section>
 
         <section className="space-y-2">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="text-sm font-bold">Walmart product</h3>
-            <a
-              href={walmartSearchUrl(row.name)}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 text-sm font-semibold text-primary"
-            >
-              Find it <ExternalLink className="h-3.5 w-3.5" />
-            </a>
-          </div>
-          <p className="text-xs text-muted-foreground">
-            Open the one you like, copy its link and paste it here once. With the pack size, the
-            cart also gets the right number of packs.
+          <h3 className="text-sm font-bold">Walmart product</h3>
+          <p className="text-sm text-muted-foreground">
+            {pref.walmartId
+              ? (current?.printedName ?? `Product ${pref.walmartId}`)
+              : "None picked yet. Search, then tap the right one."}
           </p>
-          <Input
-            value={product}
-            aria-label="Walmart product link"
-            placeholder="walmart.com/ip/…"
-            onChange={(e) => setProduct(e.target.value)}
-          />
-          <div className="grid gap-2">
-            <SizeFields label="Walmart pack" value={pack} onChange={setPack} allowPack={false} />
-            <Button variant="secondary" className="h-9" onClick={() => void saveProduct()}>
-              Save product
-            </Button>
-          </div>
+          <WalmartSearch name={row.name} qty={row.qty} unit={row.unit} onResults={setMatches} />
+          {matches.length ? (
+            <ul className="divide-y divide-border rounded-xl bg-surface-2 px-3">
+              {matches.map((m) => (
+                <li key={m.id}>
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => void pick(m)}
+                    className="grid w-full grid-cols-[2.5rem_minmax(0,1fr)_auto] items-center gap-2.5 py-2 text-left text-sm"
+                  >
+                    {m.image ? (
+                      <img
+                        src={m.image}
+                        alt=""
+                        loading="lazy"
+                        referrerPolicy="no-referrer"
+                        className="h-10 w-10 rounded-lg bg-white object-contain"
+                      />
+                    ) : (
+                      <span className="h-10 w-10 rounded-lg bg-background" />
+                    )}
+                    <span className="line-clamp-2">{m.title}</span>
+                    <span className="font-bold tabular-nums">{money(m.price)}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          <details>
+            <summary className="cursor-pointer text-sm font-semibold text-primary">
+              Paste a link instead
+            </summary>
+            <div className="mt-2 space-y-2">
+              <a
+                href={walmartSearchUrl(row.name)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-sm font-semibold text-primary"
+              >
+                Find it <ExternalLink className="h-3.5 w-3.5" />
+              </a>
+              <p className="text-xs text-muted-foreground">
+                Open the one you like, copy its link and paste it here once. With the pack size, the
+                cart also gets the right number of packs.
+              </p>
+              <Input
+                value={product}
+                aria-label="Walmart product link"
+                placeholder="walmart.com/ip/…"
+                onChange={(e) => setProduct(e.target.value)}
+              />
+              <div className="grid gap-2">
+                <SizeFields
+                  label="Walmart pack"
+                  value={pack}
+                  onChange={setPack}
+                  allowPack={false}
+                />
+                <Button variant="secondary" className="h-9" onClick={() => void saveProduct()}>
+                  Save product
+                </Button>
+              </div>
+            </div>
+          </details>
         </section>
 
         <Button

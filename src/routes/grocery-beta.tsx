@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { Check, Database, Settings2 } from "lucide-react";
+import { Check, Database, Settings2, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
 
@@ -58,6 +58,10 @@ function CartBeta() {
   const today = toISODate(new Date());
 
   const [review, setReview] = useState<PriceReview | null>(null);
+  /** what became of the last scan, on screen until dismissed */
+  const [outcome, setOutcome] = useState<
+    { saved: number; store: string } | { unsaved: PriceReview } | null
+  >(null);
   const [storesOpen, setStoresOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [openItem, setOpenItem] = useState<string | null>(null);
@@ -126,6 +130,7 @@ function CartBeta() {
   const names = rows.map((r) => r.name);
 
   const onReceipt = async (result: ScannedReceipt) => {
+    setOutcome(null);
     const added = await list.applyReceipt(result);
     if (!book.missing && result.printed.some((l) => l.price > 0))
       setReview({ source: "receipt", store: result.store, lines: result.printed });
@@ -203,6 +208,36 @@ function CartBeta() {
           </Button>
         ) : null}
       </div>
+
+      {outcome ? (
+        <div role="status" className="surface-card mb-4 flex items-center gap-3 p-4 text-sm">
+          <p className="min-w-0 flex-1 font-bold">
+            {"saved" in outcome
+              ? `✅ ${outcome.saved} ${outcome.saved === 1 ? "price" : "prices"} saved from ${outcome.store}`
+              : "⚠️ Prices from that scan are not saved"}
+          </p>
+          {"unsaved" in outcome ? (
+            <Button
+              size="sm"
+              className="rounded-full"
+              onClick={() => {
+                setReview(outcome.unsaved);
+                setOutcome(null);
+              }}
+            >
+              Review them
+            </Button>
+          ) : null}
+          <button
+            type="button"
+            aria-label="Dismiss"
+            onClick={() => setOutcome(null)}
+            className="grid h-8 w-8 shrink-0 place-items-center text-muted-foreground"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      ) : null}
 
       <NudgeList
         nudges={nudges}
@@ -333,7 +368,18 @@ function CartBeta() {
 
       {/* One question at a time: the prices first, then whether the shop is done. */}
       {review ? (
-        <PriceReviewDialog review={review} book={book} onClose={() => setReview(null)} />
+        <PriceReviewDialog
+          review={review}
+          book={book}
+          onSaved={(saved, from) => {
+            setOutcome({ saved, store: from });
+            setReview(null);
+          }}
+          onClose={() => {
+            setOutcome({ unsaved: review });
+            setReview(null);
+          }}
+        />
       ) : (
         <FinishShopDialog list={list} />
       )}

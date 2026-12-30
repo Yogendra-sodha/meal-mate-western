@@ -1,8 +1,8 @@
 import { Loader2, Newspaper } from "lucide-react";
 import { useRef, useState } from "react";
-import { toast } from "sonner";
 
 import { SCAN_MESSAGES } from "@/components/receipt-scanner";
+import { canRetry, type FailedScan, ScanFailed } from "@/components/scan-failed";
 import { Button } from "@/components/ui/button";
 import type { ParsedReceipt } from "@/lib/ai/receipt-schema";
 import { scanReceipt } from "@/lib/ai/receipt.functions";
@@ -25,20 +25,26 @@ export function FlyerScanner({
 }) {
   const input = useRef<HTMLInputElement | null>(null);
   const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState<FailedScan | null>(null);
 
   const pick = async (file: File | undefined) => {
     if (!file) return;
     setBusy(true);
+    setFailed(null);
     try {
       const { base64, mimeType } = await shrinkImage(file);
       const result = await scanReceipt({
         data: { imageBase64: base64, mimeType, listNames, kind: "flyer" },
       });
       if (result.ok) onScanned(result.receipt);
-      else toast.error(MESSAGES[result.refusal] ?? "Could not read the flyer.");
+      else
+        setFailed({
+          message: MESSAGES[result.refusal] ?? "Could not read the flyer.",
+          file: canRetry(result.refusal) ? file : null,
+        });
     } catch (error) {
       console.error("[flyer] scan failed:", error);
-      toast.error("Could not scan that photo");
+      setFailed({ message: "The scan was cut off before it finished.", file });
     } finally {
       setBusy(false);
       if (input.current) input.current.value = "";
@@ -67,8 +73,15 @@ export function FlyerScanner({
         ) : (
           <Newspaper className="mr-2 h-4 w-4" />
         )}
-        {busy ? "Reading prices…" : "Scan a flyer or shelf tag"}
+        {busy ? "Reading prices, up to a minute…" : "Scan a flyer or shelf tag"}
       </Button>
+      {failed ? (
+        <ScanFailed
+          failed={failed}
+          onRetry={(file) => void pick(file)}
+          onDismiss={() => setFailed(null)}
+        />
+      ) : null}
     </>
   );
 }

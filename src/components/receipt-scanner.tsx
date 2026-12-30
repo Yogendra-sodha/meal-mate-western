@@ -2,6 +2,7 @@ import { Camera, Loader2 } from "lucide-react";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 
+import { canRetry, type FailedScan, ScanFailed } from "@/components/scan-failed";
 import { Button } from "@/components/ui/button";
 import { matchedListNames, unmatchedLines, type ReceiptLine } from "@/lib/ai/receipt-schema";
 import { scanReceipt, type ScanRefusal } from "@/lib/ai/receipt.functions";
@@ -15,7 +16,7 @@ export const SCAN_MESSAGES: Record<ScanRefusal, string> = {
   monthly_cap: "This month's AI budget is used up.",
   bad_image: "That file is not a photo. Take a picture of the receipt.",
   too_large: "That image is too big even after shrinking — try taking it again.",
-  model_busy: "Both models are busy right now. Give it a minute and scan again.",
+  model_busy: "The AI was too busy or too slow to read it. The photo is still here.",
   not_a_receipt: "That is not a receipt — no prices on it. Photograph the till slip.",
   unreadable: "Could not read it. Try again with more light and the whole receipt in frame.",
   invalid_output: "The reply came back garbled. Try once more.",
@@ -62,12 +63,14 @@ export function ReceiptScanner({
 }) {
   const input = useRef<HTMLInputElement | null>(null);
   const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState<FailedScan | null>(null);
   const [extras, setExtras] = useState<ReceiptLine[] | null>(null);
   const [lineCount, setLineCount] = useState(0);
 
   const pick = async (file: File | undefined) => {
     if (!file) return;
     setBusy(true);
+    setFailed(null);
     setExtras(null);
     try {
       const { base64, mimeType } = await shrinkImage(file);
@@ -79,9 +82,11 @@ export function ReceiptScanner({
         const base = SCAN_MESSAGES[result.refusal] ?? "Could not read the receipt.";
         // A busy model already says everything useful; the provider's own
         // wording underneath only repeats it at greater length.
-        toast.error(
-          result.detail && result.refusal !== "model_busy" ? `${base} (${result.detail})` : base,
-        );
+        setFailed({
+          message:
+            result.detail && result.refusal !== "model_busy" ? `${base} (${result.detail})` : base,
+          file: canRetry(result.refusal) ? file : null,
+        });
         return;
       }
 
@@ -113,7 +118,7 @@ export function ReceiptScanner({
       );
     } catch (error) {
       console.error("[receipt] scan failed:", error);
-      toast.error("Could not scan that photo");
+      setFailed({ message: "The scan was cut off before it finished.", file });
     } finally {
       setBusy(false);
       // Cleared so picking the same file again still fires a change event.
@@ -144,8 +149,16 @@ export function ReceiptScanner({
         ) : (
           <Camera className="mr-2 h-4 w-4" />
         )}
-        {busy ? "Reading the receipt…" : label}
+        {busy ? "Reading the receipt, up to a minute…" : label}
       </Button>
+
+      {failed ? (
+        <ScanFailed
+          failed={failed}
+          onRetry={(file) => void pick(file)}
+          onDismiss={() => setFailed(null)}
+        />
+      ) : null}
 
       {extras ? (
         extras.length ? (

@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
 import { readSize, SizeFields, type SizeText } from "@/components/cart-beta/size-fields";
+import { WalmartSearch } from "@/components/cart-beta/walmart-search";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -12,26 +13,23 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import type { GroceryRow } from "@/hooks/use-grocery-list";
-import type { NewPrice, PriceBook } from "@/hooks/use-price-book";
+import { type NewPrice, type PriceBook, toPrice } from "@/hooks/use-price-book";
 import { itemKey } from "@/lib/cart/names";
 import { daysBetween } from "@/lib/cart/split";
 import { formatAmount, money, perUnit, toBase } from "@/lib/cart/units";
-import { WALMART_BATCH, type WalmartMatch } from "@/lib/cart/walmart-results";
-import { walmartSearch, type WalmartRefusal } from "@/lib/cart/walmart.functions";
+import {
+  WALMART_BATCH,
+  WALMART_MESSAGES,
+  type WalmartMatch,
+  type WalmartRefusal,
+} from "@/lib/cart/walmart-results";
+import { walmartSearch } from "@/lib/cart/walmart.functions";
 
 /** A looked-up price is good for a week, which is what keeps this free. */
 const FRESH_DAYS = 7;
 /** One tap's worth, under the free plan's fifty searches an hour. */
 const MAX_PER_TAP = 40;
 const SKIPPED_KEY = "bdp.walmart-skipped";
-
-const MESSAGES: Record<WalmartRefusal, string> = {
-  not_configured: "Walmart prices need a SerpApi key: add SERPAPI_KEY in Vercel, then redeploy.",
-  no_household: "Join a household first.",
-  bad_key: "SerpApi did not accept the key. Check SERPAPI_KEY in Vercel.",
-  out_of_searches: "Out of free searches for this hour or this month. Try again later.",
-  search_error: "Some Walmart searches did not answer. Tap again to retry those.",
-};
 
 interface Found {
   name: string;
@@ -46,19 +44,6 @@ function readSkipped(): Record<string, string> {
   } catch {
     return {};
   }
-}
-
-function toPrice(name: string, match: WalmartMatch, size: WalmartMatch["size"]): NewPrice {
-  return {
-    name,
-    printedName: match.title,
-    store: "Walmart",
-    price: match.price,
-    amount: size ?? { qty: 1, unit: "pack" },
-    loose: false,
-    // Advertised rather than paid, the same as a price off a flyer.
-    source: "flyer",
-  };
 }
 
 /** Looks up what the list costs at Walmart, and which products they are. */
@@ -137,7 +122,8 @@ export function WalmartPrices({
     for (const f of found) {
       const pref = book.prefs[itemKey(f.name)];
       const same = pref?.walmartId && f.matches.find((m) => m.id === pref.walmartId);
-      if (same) known.push(toPrice(f.name, same, pref.walmartPack ?? same.size));
+      if (same)
+        known.push(toPrice({ name: f.name, match: same, size: pref.walmartPack ?? same.size }));
       else if (f.matches.length) toReview.push(f);
     }
     const nothing = found.filter((f) => !f.matches.length).map((f) => f.name);
@@ -145,7 +131,7 @@ export function WalmartPrices({
     if (known.length && (await book.savePrices(known)))
       toast.success(`Updated ${known.length} Walmart ${known.length === 1 ? "price" : "prices"}`);
     setProgress(null);
-    if (refusal) toast.error(MESSAGES[refusal], { duration: 8000 });
+    if (refusal) toast.error(WALMART_MESSAGES[refusal], { duration: 8000 });
     if (toReview.length) setReview(toReview);
     else if (!refusal && !known.length) toast("Walmart had no match for these");
   };
@@ -171,7 +157,13 @@ export function WalmartPrices({
             : "Walmart prices are up to date"}
       </Button>
       {review ? (
-        <WalmartReview found={review} book={book} onSkip={skip} onClose={() => setReview(null)} />
+        <WalmartReview
+          rows={rows}
+          found={review}
+          book={book}
+          onSkip={skip}
+          onClose={() => setReview(null)}
+        />
       ) : null}
     </>
   );
@@ -194,11 +186,13 @@ interface Choice {
  */
 function WalmartReview({
   found,
+  rows,
   book,
   onSkip,
   onClose,
 }: {
   found: Found[];
+  rows: GroceryRow[];
   book: PriceBook;
   onSkip: (names: string[]) => void;
   onClose: () => void;
@@ -217,12 +211,7 @@ function WalmartReview({
 
   const save = async () => {
     setSaving(true);
-    const ok =
-      !picked.length ||
-      ((await book.savePrices(picked.map((p) => toPrice(p.name, p.match, p.size)))) &&
-        (await book.saveWalmartProducts(
-          picked.map((p) => ({ key: itemKey(p.name), id: p.match.id, pack: p.size })),
-        )));
+    const ok = !picked.length || (await book.saveWalmartPicks(picked));
     setSaving(false);
     if (!ok) return;
     onSkip(choices.filter((c) => !c.id).map((c) => c.name));
@@ -290,6 +279,19 @@ function WalmartReview({
                   ))}
                   <option value="">None of these</option>
                 </select>
+                <details className="mt-2">
+                  <summary className="cursor-pointer text-sm font-semibold text-primary">
+                    Not right? Search in your own words
+                  </summary>
+                  <div className="mt-2">
+                    <WalmartSearch
+                      name={c.name}
+                      qty={rows.find((r) => r.name === c.name)?.qty ?? 0}
+                      unit={rows.find((r) => r.name === c.name)?.unit ?? ""}
+                      onResults={(matches) => patch(i, { matches, id: matches[0]!.id })}
+                    />
+                  </div>
+                </details>
                 {match && !match.size ? (
                   <div className="mt-2">
                     <p className="mb-1 text-xs text-muted-foreground">

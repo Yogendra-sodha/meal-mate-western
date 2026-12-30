@@ -99,8 +99,22 @@ const STORES: [RegExp, string][] = [
   [/restaurant\s*de/i, "Restaurant Depot"],
 ];
 
-/** One spelling per store, so "SHOPRITE OF HOBOKEN" files with "ShopRite". */
+const INSTACART = /\s*\((?:via )?instacart\)\s*$/i;
+
+/** True for a store's prices as Instacart charges them. */
+export const isInstacart = (store: string) => INSTACART.test(store);
+
+/** The store itself, whichever way it was shopped. */
+export const withoutInstacart = (store: string) => store.replace(INSTACART, "");
+
+/**
+ * One spelling per store, so "SHOPRITE OF HOBOKEN" files with "ShopRite".
+ *
+ * A store shopped through Instacart stays apart from the store itself, because
+ * Instacart's prices are often not the shelf's.
+ */
 export function storeName(raw: string): string {
   const trimmed = raw.trim().slice(0, 80);
+  if (isInstacart(trimmed)) return `${storeName(withoutInstacart(trimmed))} (Instacart)`;
   return STORES.find(([re]) => re.test(trimmed))?.[1] ?? trimmed;
 }

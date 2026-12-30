@@ -13,6 +13,7 @@ import { toast } from "sonner";
 import { RECIPES } from "@/data/recipes";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/lib/auth";
+import { STAPLE_UNIT } from "@/lib/cart/staples";
 import type {
   AppState,
   ShoppingTrip,
@@ -104,6 +105,13 @@ interface StoreValue {
   removeTask: (id: string) => void;
   upsertInventory: (item: InventoryItem) => void;
   removeInventory: (id: string) => void;
+  /** marks staples as at home (true) or finished (false) */
+  setStaples: (ids: string[], have: boolean) => void;
+  /** adds and drops staples; false when it could not be saved */
+  editStaples: (
+    add: { name: string; category: Category }[],
+    removeIds: string[],
+  ) => Promise<boolean>;
   addPerson: (name: string) => void;
   removePerson: (id: string) => void;
   /** every recipe including the archived ones, for the Deleted view */
@@ -342,6 +350,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
         unit: p.unit,
         recurring: p.recurring,
         updatedBy: p.updated_by ?? undefined,
+        updatedAt: p.updated_at,
       })),
       favorites: (favRes.data ?? []).map((f) => f.recipe_ref),
       ratings,
@@ -964,6 +973,51 @@ export function StoreProvider({ children }: { children: ReactNode }) {
           return d;
         });
         send(supabase.from("pantry_items").delete().eq("id", id), "the removed pantry item");
+      },
+      setStaples: (ids, have) => {
+        if (!ids.length) return;
+        const now = new Date().toISOString();
+        update((d) => {
+          for (const item of d.inventory)
+            if (ids.includes(item.id)) Object.assign(item, { qty: have ? 1 : 0, updatedAt: now });
+          return d;
+        });
+        send(
+          supabase
+            .from("pantry_items")
+            .update({ qty: have ? 1 : 0, updated_by: uid, updated_at: now })
+            .in("id", ids),
+          "the staple",
+        );
+      },
+      editStaples: async (add, removeIds) => {
+        if (!hid) return false;
+        const results = await Promise.all([
+          ...(add.length
+            ? [
+                supabase.from("pantry_items").insert(
+                  add.map((s) => ({
+                    household_id: hid,
+                    name: s.name,
+                    category: s.category,
+                    qty: 1,
+                    unit: STAPLE_UNIT,
+                    recurring: true,
+                    created_by: uid,
+                    updated_by: uid,
+                  })),
+                ),
+              ]
+            : []),
+          ...(removeIds.length ? [supabase.from("pantry_items").delete().in("id", removeIds)] : []),
+        ]);
+        const error = results.find((r) => r.error)?.error;
+        if (error) {
+          console.error("[store] could not save the staples:", error.message);
+          toast.error("Could not save the staples");
+        }
+        await load();
+        return !error;
       },
       addPerson: () => {
         /* roommates join with the household invite code */

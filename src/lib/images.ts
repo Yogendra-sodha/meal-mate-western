@@ -53,3 +53,45 @@ export async function shrinkImage(file: File): Promise<ShrunkImage> {
     return readAsIs(file);
   }
 }
+
+/** Taller than this against its width, and a picture is a scrolled screenshot. */
+const TALL = 2.6;
+
+/**
+ * Cuts a scrolled, very tall screenshot into readable pages.
+ *
+ * Shrinking one to fit the longest side would leave its text a few pixels
+ * high. The pages overlap a little, so no line is lost to a cut.
+ */
+export async function toPages(file: File, max: number): Promise<ShrunkImage[]> {
+  let bitmap: ImageBitmap;
+  try {
+    bitmap = await createImageBitmap(file);
+  } catch {
+    return [await shrinkImage(file)];
+  }
+  const { width, height } = bitmap;
+  const count = Math.min(max, Math.ceil(height / (width * 2)));
+  if (height / width < TALL || count < 2) {
+    bitmap.close();
+    return [await shrinkImage(file)];
+  }
+  const step = height / count;
+  const overlap = width * 0.12;
+  const pages: ShrunkImage[] = [];
+  for (let i = 0; i < count; i++) {
+    const top = Math.max(0, i * step - overlap);
+    const slice = Math.min(height, (i + 1) * step) - top;
+    const scale = Math.min(1, MAX_EDGE / Math.max(width, slice));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(width * scale);
+    canvas.height = Math.round(slice * scale);
+    canvas
+      .getContext("2d")
+      ?.drawImage(bitmap, 0, top, width, slice, 0, 0, canvas.width, canvas.height);
+    const base64 = canvas.toDataURL("image/jpeg", QUALITY).split(",")[1] ?? "";
+    if (base64) pages.push({ base64, mimeType: "image/jpeg" });
+  }
+  bitmap.close();
+  return pages.length ? pages : [await shrinkImage(file)];
+}

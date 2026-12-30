@@ -3,6 +3,8 @@ import { toast } from "sonner";
 
 import type { ScannedReceipt } from "@/components/receipt-scanner";
 import { buildGroceryList, formatQty, toISODate, weekDates } from "@/lib/planning";
+import { itemKey } from "@/lib/cart/names";
+import { isOut, isStaple } from "@/lib/cart/staples";
 import { useStore } from "@/lib/store";
 import type { CartItem, Category } from "@/lib/types";
 
@@ -235,6 +237,17 @@ export function useGroceryList(week: number) {
     setFinishOpen(true);
   }, [allDone]);
 
+  /** Bought means it is at home again, whoever had marked it finished. */
+  const restock = (names: string[]) => {
+    const keys = new Set(names.map(itemKey));
+    store.setStaples(
+      state.inventory
+        .filter((i) => isStaple(i) && isOut(i) && keys.has(itemKey(i.name)))
+        .map((i) => i.id),
+      true,
+    );
+  };
+
   /**
    * Puts the whole receipt onto the list: ticking what was already on it, and
    * adding what was not.
@@ -256,6 +269,7 @@ export function useGroceryList(week: number) {
    * 400G" is an honest record and a useless thing to read on a list next week.
    */
   const applyReceipt = async (result: ScannedReceipt) => {
+    restock([...result.matched, ...result.extras.map((l) => l.cleanName || l.name)]);
     const wanted = new Set(result.matched.map((n) => n.toLowerCase()));
     for (const row of rows) {
       // Already-ticked rows are skipped rather than toggled, so scanning the
@@ -294,6 +308,7 @@ export function useGroceryList(week: number) {
     // it stays on the list rather than being filed away as purchased — which
     // is what let a part-finished shop archive the whole list.
     const picked = rows.filter((r) => r.done);
+    restock(picked.map((r) => r.name));
     const dismissedLines = lines.filter((l) => state.dismissed[l.key]);
     await store.finishShopping(
       picked.map((r) => ({ name: r.name, qty: r.qty, unit: r.unit, category: r.category })),

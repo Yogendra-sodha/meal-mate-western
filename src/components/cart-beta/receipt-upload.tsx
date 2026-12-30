@@ -1,16 +1,27 @@
-import { ImagePlus, Images, Loader2, X } from "lucide-react";
+import { ImagePlus, Images, Loader2, ScrollText, X } from "lucide-react";
 import { useRef, useState } from "react";
 
 import { type PriceReview, PriceReviewDialog } from "@/components/cart-beta/price-review-dialog";
 import { SCAN_MESSAGES } from "@/components/receipt-scanner";
 import { canRetry, type FailedScan, ScanFailed } from "@/components/scan-failed";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import type { PriceBook } from "@/hooks/use-price-book";
 import { type ScanRefusal, scanReceipt } from "@/lib/ai/receipt.functions";
-import { shrinkImage } from "@/lib/images";
+import { MAX_PAGES } from "@/lib/ai/receipt-schema";
+import { toPages } from "@/lib/images";
 
 /** Each photo is one metered call, so a whole camera roll is not taken at once. */
 const MAX_PHOTOS = 10;
+
+/** What the host takes in one request, with room for the rest of it. */
+const MAX_UPLOAD = 4_200_000;
 
 /** Refusals that would meet every photo after this one as well. */
 const STOPS = new Set<ScanRefusal>([
@@ -42,11 +53,14 @@ function useReceiptUpload(book: PriceBook) {
   const [progress, setProgress] = useState<{ at: number; of: number } | null>(null);
   const [queue, setQueue] = useState<Pending[]>([]);
   const [skipped, setSkipped] = useState<Pending[]>([]);
-  const [failed, setFailed] = useState<(FailedScan & { id: number })[]>([]);
+  const [failed, setFailed] = useState<(FailedScan & { id: number; parts: File[] })[]>([]);
   const [saved, setSaved] = useState({ receipts: 0, prices: 0 });
   const [note, setNote] = useState("");
+  /** several photos picked, and not yet known whether they are one receipt */
+  const [asking, setAsking] = useState<File[] | null>(null);
 
-  const run = async (files: File[]) => {
+  /** `together` when the photos are parts of one receipt, not one each */
+  const run = async (files: File[], together = false) => {
     if (!files.length) return;
     const photos = files.slice(0, MAX_PHOTOS);
     setNote(
@@ -57,18 +71,36 @@ function useReceiptUpload(book: PriceBook) {
     // Names the house already uses, so "TOM PLUM LB" joins the tomatoes bought
     // before instead of starting a history of its own.
     const names = [...new Set(book.prices.map((p) => p.itemName))].slice(0, 100);
-    const fail = (message: string, file: File | null) =>
-      setFailed((list) => [...list, { id: nextId.current++, message, file }]);
+    const fail = (message: string, parts: File[] | null) =>
+      setFailed((list) => [
+        ...list,
+        { id: nextId.current++, message, file: parts?.[0] ?? null, parts: parts ?? [] },
+      ]);
 
-    for (const [i, file] of photos.entries()) {
-      setProgress({ at: i + 1, of: photos.length });
+    const receipts = together ? [photos.slice(0, MAX_PAGES)] : photos.map((f) => [f]);
+    if (together && files.length > MAX_PAGES) setNote(`Only the first ${MAX_PAGES} were read.`);
+    for (const [i, parts] of receipts.entries()) {
+      setProgress({ at: i + 1, of: receipts.length });
       try {
-        const { base64, mimeType } = await shrinkImage(file);
+        const pages: Awaited<ReturnType<typeof toPages>> = [];
+        for (const part of parts)
+          if (pages.length < MAX_PAGES)
+            pages.push(...(await toPages(part, MAX_PAGES - pages.length)));
+        if (pages.reduce((n, p) => n + p.base64.length, 0) > MAX_UPLOAD) {
+          fail("Those photos are too big to send together. Try fewer at a time.", null);
+          continue;
+        }
+        const [first, ...rest] = pages;
         const result = await scanReceipt({
-          data: { imageBase64: base64, mimeType, listNames: names },
+          data: {
+            imageBase64: first!.base64,
+            mimeType: first!.mimeType,
+            morePages: rest.map((p) => ({ data: p.base64, mimeType: p.mimeType })),
+            listNames: names,
+          },
         });
         if (!result.ok) {
-          fail(SCAN_MESSAGES[result.refusal], canRetry(result.refusal) ? file : null);
+          fail(SCAN_MESSAGES[result.refusal], canRetry(result.refusal) ? parts : null);
           if (STOPS.has(result.refusal)) break;
           continue;
         }
@@ -80,7 +112,7 @@ function useReceiptUpload(book: PriceBook) {
         ]);
       } catch (error) {
         console.error("[receipt] upload failed:", error);
-        fail("The scan was cut off before it finished.", file);
+        fail("The scan was cut off before it finished.", parts);
       }
     }
     setProgress(null);
@@ -105,7 +137,8 @@ function useReceiptUpload(book: PriceBook) {
         onChange={(e) => {
           const files = [...(e.target.files ?? [])];
           e.target.value = "";
-          void run(files);
+          if (files.length > 1) setAsking(files);
+          else void run(files);
         }}
       />
     ),
@@ -116,9 +149,9 @@ function useReceiptUpload(book: PriceBook) {
           <ScanFailed
             key={f.id}
             failed={f}
-            onRetry={(file) => {
+            onRetry={() => {
               setFailed((list) => list.filter((x) => x.id !== f.id));
-              void run([file]);
+              void run(f.parts, f.parts.length > 1);
             }}
             onDismiss={() => setFailed((list) => list.filter((x) => x.id !== f.id))}
           />
@@ -163,6 +196,34 @@ function useReceiptUpload(book: PriceBook) {
               </div>
             ) : null}
           </div>
+        ) : null}
+
+        {asking ? (
+          <Dialog open onOpenChange={(v) => !v && setAsking(null)}>
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>{asking.length} photos</DialogTitle>
+                <DialogDescription>Are they parts of one receipt?</DialogDescription>
+              </DialogHeader>
+              <div className="grid grid-cols-2 gap-2">
+                {[true, false].map((together) => (
+                  <Button
+                    key={String(together)}
+                    size="lg"
+                    variant="outline"
+                    className="h-24 flex-col gap-2"
+                    onClick={() => {
+                      setAsking(null);
+                      void run(asking, together);
+                    }}
+                  >
+                    {together ? <ScrollText className="h-6 w-6" /> : <Images className="h-6 w-6" />}
+                    {together ? "One receipt" : `${asking.length} receipts`}
+                  </Button>
+                ))}
+              </div>
+            </DialogContent>
+          </Dialog>
         ) : null}
 
         {current ? (

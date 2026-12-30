@@ -405,14 +405,17 @@ export function getVideoProvider(): VideoProvider | null {
 }
 
 /** A model that can read a photograph. */
+/** One picture. A long receipt may take several, read as one. */
+export interface ImagePage {
+  /** base64, with no data: prefix */
+  data: string;
+  mimeType: string;
+}
+
 export interface ImageProvider {
   model: string;
   /** Reads the image and answers the system prompt about it. */
-  completeFromImage(
-    system: string,
-    imageBase64: string,
-    mimeType: string,
-  ): Promise<CompletionResult>;
+  completeFromImage(system: string, pages: ImagePage[]): Promise<CompletionResult>;
 }
 
 /**
@@ -430,11 +433,7 @@ class GeminiImageProvider implements ImageProvider {
     readonly model: string,
   ) {}
 
-  async completeFromImage(
-    system: string,
-    imageBase64: string,
-    mimeType: string,
-  ): Promise<CompletionResult> {
+  async completeFromImage(system: string, pages: ImagePage[]): Promise<CompletionResult> {
     const base = process.env["GEMINI_BASE_URL"] ?? "https://generativelanguage.googleapis.com";
     const response = await fetchWithTimeout(
       `${base.replace(/\/$/, "")}/v1beta/models/${this.model}:generateContent`,
@@ -449,7 +448,7 @@ class GeminiImageProvider implements ImageProvider {
               parts: [
                 // Inline bytes need their real mime type, unlike a YouTube uri
                 // which takes none.
-                { inlineData: { mimeType, data: imageBase64 } },
+                ...pages.map((p) => ({ inlineData: { mimeType: p.mimeType, data: p.data } })),
                 { text: "Read this receipt into the JSON object described above." },
               ],
             },
@@ -506,18 +505,14 @@ class OpenAiImageProvider implements ImageProvider {
     readonly model: string,
   ) {}
 
-  async completeFromImage(
-    system: string,
-    imageBase64: string,
-    mimeType: string,
-  ): Promise<CompletionResult> {
+  async completeFromImage(system: string, pages: ImagePage[]): Promise<CompletionResult> {
     // Same two spellings of the token limit as the text path, for the same
     // reason: newer models reject max_tokens, older hosts only know it.
-    let response = await this.post(system, imageBase64, mimeType, "max_completion_tokens");
+    let response = await this.post(system, pages, "max_completion_tokens");
     if (!response.ok) {
       const detail = await response.clone().text();
       if (/max_tokens/i.test(detail)) {
-        response = await this.post(system, imageBase64, mimeType, "max_tokens");
+        response = await this.post(system, pages, "max_tokens");
       }
     }
 
@@ -544,7 +539,7 @@ class OpenAiImageProvider implements ImageProvider {
     };
   }
 
-  private post(system: string, imageBase64: string, mimeType: string, tokenLimitKey: string) {
+  private post(system: string, pages: ImagePage[], tokenLimitKey: string) {
     return fetchWithTimeout(
       `${this.baseUrl.replace(/\/$/, "")}/chat/completions`,
       {
@@ -561,7 +556,10 @@ class OpenAiImageProvider implements ImageProvider {
                 { type: "text", text: "Read this receipt into the JSON object described above." },
                 // Inline bytes travel as a data URL on this API, not as a field
                 // of their own the way Gemini takes them.
-                { type: "image_url", image_url: { url: `data:${mimeType};base64,${imageBase64}` } },
+                ...pages.map((p) => ({
+                  type: "image_url",
+                  image_url: { url: `data:${p.mimeType};base64,${p.data}` },
+                })),
               ],
             },
           ],

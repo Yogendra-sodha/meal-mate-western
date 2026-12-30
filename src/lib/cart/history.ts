@@ -1,4 +1,4 @@
-import { itemKey } from "./names";
+import { isInstacart, itemKey, withoutInstacart } from "./names";
 import type { PastBuy } from "./nudges";
 import { daysBetween, latestByStore, type PriceRecord } from "./split";
 import type { BaseUnit } from "./units";
@@ -98,6 +98,21 @@ function comparable(prices: PriceRecord[], key: string): PriceRecord[] {
     if (found.length > 1) return found;
   }
   return [];
+}
+
+/**
+ * How much more Instacart charges for an item than the same store does, in
+ * percent: 12 for 12% dearer, below zero when it is cheaper there.
+ */
+export function instacartMarkup(compare: PriceRecord[]): { store: string; percent: number } | null {
+  for (const online of compare) {
+    if (!isInstacart(online.store)) continue;
+    const shelf = compare.find((p) => p.store === withoutInstacart(online.store));
+    if (!shelf) continue;
+    const ratio = online.price / online.baseQty / (shelf.price / shelf.baseQty);
+    return { store: shelf.store, percent: Math.round((ratio - 1) * 100) };
+  }
+  return null;
 }
 
 /** One trip to one store, and the items last bought on it. */

@@ -14,6 +14,7 @@ import {
   type BoughtItem,
   type Buy,
   groupByShop,
+  instacartMarkup,
   matchesSearch,
   purchaseHistory,
 } from "@/lib/cart/history";
@@ -273,7 +274,14 @@ function ItemRow({
   const { paid } = buy;
   const count = countOf(buy);
   const best = item.compare[0];
-  const cheaper = best && best.store !== buy.store ? best : null;
+  // Against what was paid where that compares, and by enough to matter: the
+  // same price somewhere else is not a saving.
+  const saves =
+    !!best &&
+    (!paid ||
+      paid.baseUnit !== best.baseUnit ||
+      best.price / best.baseQty < (paid.price / paid.baseQty) * 0.99);
+  const cheaper = best && best.store !== buy.store && saves ? best : null;
   return (
     <li>
       <button
@@ -317,6 +325,7 @@ function ItemRow({
 function ItemDetail({ item }: { item: BoughtItem }) {
   const rate = (p: PriceRecord) => p.price / p.baseQty;
   const dearest = item.compare.at(-1);
+  const markup = instacartMarkup(item.compare);
   // Looked-up prices are already in the bars where they can be compared.
   const lines = [
     ...item.buys,
@@ -355,6 +364,17 @@ function ItemDetail({ item }: { item: BoughtItem }) {
             </li>
           ))}
         </ul>
+      ) : null}
+      {markup && markup.percent !== 0 ? (
+        <p
+          className={cn(
+            "text-xs font-bold",
+            markup.percent > 0 ? "text-destructive" : "text-success",
+          )}
+        >
+          Instacart {markup.percent > 0 ? "+" : "−"}
+          {Math.abs(markup.percent)}% vs {markup.store}
+        </p>
       ) : null}
       <ul className="space-y-2" aria-label="History">
         {lines.map((buy, i) => {

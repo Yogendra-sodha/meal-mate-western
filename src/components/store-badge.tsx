@@ -1,3 +1,4 @@
+import { isInstacart, withoutInstacart } from "@/lib/cart/names";
 import { cn } from "@/lib/utils";
 
 /** Each store's own colour and initials, so a list can be read at a glance. */
@@ -27,11 +28,17 @@ function look(store: string): [string, string] {
 
 /** Decorative: whatever sits beside it, or wraps it, has to name the store. */
 export function StoreBadge({ store, size = "md" }: { store: string; size?: "sm" | "md" }) {
-  const [initials, color] = look(store);
+  const [initials, color] = look(withoutInstacart(store));
   return (
     <span
       aria-hidden
-      style={{ backgroundColor: color }}
+      style={{
+        backgroundColor: color,
+        // A carrot-orange ring for the same store shopped through Instacart.
+        ...(isInstacart(store)
+          ? { boxShadow: "0 0 0 1.5px var(--color-card), 0 0 0 3px #ff7009" }
+          : {}),
+      }}
       className={cn(
         "grid shrink-0 place-items-center rounded-full font-bold leading-none text-white",
         size === "sm" ? "h-5 w-5" : "h-8 w-8",

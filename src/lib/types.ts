@@ -100,6 +100,7 @@ export interface InventoryItem {
   recurring: boolean;
   /** user id of whoever last changed this item; no older editors are kept */
   updatedBy?: string | undefined;
+  updatedAt?: string | undefined;
 }
 
 /** an item manually added to the shopping cart from a recipe */

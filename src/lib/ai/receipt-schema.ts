@@ -13,6 +13,9 @@ const categoryIds = CATEGORIES.map((c) => c.id) as [Category, ...Category[]];
  */
 export const MAX_IMAGE_BASE64 = 6_000_000;
 
+/** Pictures of one receipt that may be read together. */
+export const MAX_PAGES = 5;
+
 /** What a phone camera produces. Anything else is not a photo of a receipt. */
 export const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/heic"];
 
@@ -151,9 +154,7 @@ function normaliseReceipt(raw: unknown, listNames: string[] = []): ParsedReceipt
   // Copied, because merging adds into the lines it is given.
   const printed = lines.map((line) => ({ ...line }));
   return {
-    store: String(r["store"] ?? "")
-      .trim()
-      .slice(0, 80),
+    store: readStore(r["store"], r["orderedVia"]),
     purchasedOn: readDate(r["purchasedOn"]),
     total,
     // A total of zero is not a total, whatever the model claimed.
@@ -207,6 +208,15 @@ function mergeDuplicates(lines: ReceiptLine[]): ReceiptLine[] {
  * unknown rather than as an invented amount. Clamping Infinity up to the
  * ceiling instead would put a thousand of something on the list.
  */
+/** The shop, marked when it was reached through Instacart rather than visited. */
+function readStore(store: unknown, via: unknown): string {
+  const name = String(store ?? "")
+    .trim()
+    .slice(0, 60);
+  if (!/instacart/i.test(String(via ?? ""))) return name;
+  return !name || /^instacart$/i.test(name) ? "Instacart" : `${name} (Instacart)`;
+}
+
 /**
  * A purchase date that could be one, or "".
  *

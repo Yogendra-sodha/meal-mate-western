@@ -7,7 +7,7 @@ import type { GroceryRow } from "@/hooks/use-grocery-list";
 import type { PriceBook } from "@/hooks/use-price-book";
 import { instacartList } from "@/lib/cart/instacart.functions";
 import { packsFor, walmartCartUrl, whatsappUrl } from "@/lib/cart/links";
-import { itemKey } from "@/lib/cart/names";
+import { isInstacart, itemKey } from "@/lib/cart/names";
 import { toBase } from "@/lib/cart/units";
 import { formatQty } from "@/lib/planning";
 
@@ -36,7 +36,7 @@ export function StoreActions({
       {store === "Walmart" ? (
         <WalmartCart rows={rows} book={book} onPickProduct={onPickProduct} />
       ) : null}
-      {ON_INSTACART.has(store) ? (
+      {ON_INSTACART.has(store) || isInstacart(store) ? (
         // Keyed on the list, so a changed list drops the page built for the old one.
         <InstacartPage key={text} store={store} rows={rows} />
       ) : null}

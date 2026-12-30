@@ -5,6 +5,7 @@ import { requireSupabaseAuth } from "@/integrations/supabase/auth-middleware";
 import {
   ALLOWED_IMAGE_TYPES,
   MAX_IMAGE_BASE64,
+  MAX_PAGES,
   parseReceiptOutput,
   type ParsedReceipt,
 } from "@/lib/ai/receipt-schema";
@@ -32,6 +33,11 @@ const inputSchema = z.object({
   /** the photo, base64 with no data: prefix */
   imageBase64: z.string(),
   mimeType: z.string(),
+  /** the rest of the same receipt, in order, when it took several pictures */
+  morePages: z
+    .array(z.object({ data: z.string(), mimeType: z.string() }))
+    .max(MAX_PAGES - 1)
+    .default([]),
   /** what is on the shopping list, so lines can be matched back to it */
   listNames: z.array(z.string()).default([]),
   /** a till slip, or a flyer or shelf tag advertising prices */
@@ -56,9 +62,11 @@ export const scanReceipt = createServerFn({ method: "POST" })
   .handler(async ({ data, context }): Promise<ScanResult> => {
     // Checked before the quota, so a wrong file type or an oversized photo does
     // not burn one of the day's calls.
-    if (!ALLOWED_IMAGE_TYPES.includes(data.mimeType)) return { ok: false, refusal: "bad_image" };
-    if (!data.imageBase64) return { ok: false, refusal: "bad_image" };
-    if (data.imageBase64.length > MAX_IMAGE_BASE64) return { ok: false, refusal: "too_large" };
+    const pages = [{ data: data.imageBase64, mimeType: data.mimeType }, ...data.morePages];
+    if (pages.some((p) => !p.data || !ALLOWED_IMAGE_TYPES.includes(p.mimeType)))
+      return { ok: false, refusal: "bad_image" };
+    if (pages.reduce((n, p) => n + p.data.length, 0) > MAX_IMAGE_BASE64)
+      return { ok: false, refusal: "too_large" };
 
     const { supabase } = context;
 
@@ -126,7 +134,7 @@ export const scanReceipt = createServerFn({ method: "POST" })
     for (const candidate of providers) {
       used = candidate;
       try {
-        completion = await candidate.completeFromImage(prompt, data.imageBase64, data.mimeType);
+        completion = await candidate.completeFromImage(prompt, pages);
         lastError = undefined;
         break;
       } catch (error) {

@@ -439,7 +439,14 @@ the current one: ticking an item in either ticks it in both.
 
 The **Bought** tab (`/bought`) looks up anything bought: where, when and at what
 price. It joins filed shops with scanned receipts, in `src/lib/cart/history.ts`.
-Household settings and pantry stock are behind its top-right button.
+Household settings are behind its top-right button.
+
+**Staples** sit at the top of the grocery page: tap one when it is finished and
+it goes on the list; saving a shop that has it puts it back. They are rows of
+`pantry_items` with the unit `staple`, see `src/lib/cart/staples.ts`.
+
+Instacart orders are read from screenshots, several as one receipt, and filed as
+"ShopRite (Instacart)", apart from the store's own prices.
 
 Needs `supabase/migrations/20261229090000_cart_beta_prices.sql`. Until it is run
 the page works as a plain list and says what is missing.

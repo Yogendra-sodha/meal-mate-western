@@ -9,6 +9,7 @@ import { AddItemDialog, EditAmountDialog, FinishShopDialog } from "@/components/
 import { GroceryVersionSwitch } from "@/components/grocery-version-switch";
 import { PastShops } from "@/components/past-shops";
 import { ReceiptScanner } from "@/components/receipt-scanner";
+import { Staples } from "@/components/staples";
 import { SwipeToDelete } from "@/components/swipe-to-delete";
 import { Button } from "@/components/ui/button";
 import { type GroceryRow, useGroceryList } from "@/hooks/use-grocery-list";
@@ -125,6 +126,7 @@ function Grocery() {
       />
 
       <GroceryVersionSwitch current="current" week={week} />
+      <Staples rows={rows} />
 
       <div className="mb-4 rounded-2xl bg-primary-container px-4 py-3 text-primary-container-foreground">
         <div className="flex items-center justify-between gap-3">

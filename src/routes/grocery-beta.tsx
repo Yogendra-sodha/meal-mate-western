@@ -16,12 +16,14 @@ import { AddItemDialog, EditAmountDialog, FinishShopDialog } from "@/components/
 import { GroceryVersionSwitch } from "@/components/grocery-version-switch";
 import { PastShops } from "@/components/past-shops";
 import { ReceiptScanner, type ScannedReceipt } from "@/components/receipt-scanner";
+import { Staples } from "@/components/staples";
 import { SwipeToDelete } from "@/components/swipe-to-delete";
 import { Button } from "@/components/ui/button";
 import { type GroceryRow, useGroceryList } from "@/hooks/use-grocery-list";
 import { CART_MIGRATION, usePriceBook } from "@/hooks/use-price-book";
 import { itemKey } from "@/lib/cart/names";
 import { priceNudges, restockNudges } from "@/lib/cart/nudges";
+import { habitBuys } from "@/lib/cart/staples";
 import {
   type Assignment,
   daysBetween,
@@ -125,7 +127,10 @@ function CartBeta() {
       ...onList,
       ...state.inventory.filter((i) => i.qty > 0).map((i) => itemKey(i.name)),
     ]);
-    return [...restockNudges(book.past, have, today), ...priceNudges(book.prices, onList, today)];
+    return [
+      ...restockNudges(habitBuys(book.past, book.prices), have, today),
+      ...priceNudges(book.prices, onList, today),
+    ];
   }, [rows, state.inventory, book.past, book.prices, today]);
 
   const names = rows.map((r) => r.name);
@@ -166,6 +171,7 @@ function CartBeta() {
       />
 
       <GroceryVersionSwitch current="beta" week={week} />
+      <Staples rows={rows} />
 
       {book.missing ? (
         <div className="surface-card mb-4 flex gap-3 p-4 text-sm">

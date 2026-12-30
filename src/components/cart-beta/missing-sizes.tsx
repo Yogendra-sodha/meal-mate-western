@@ -1,4 +1,4 @@
-import { ChevronDown, Loader2, Sparkles } from "lucide-react";
+import { Loader2, Ruler, Sparkles } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -10,6 +10,14 @@ import {
 } from "@/components/cart-beta/size-fields";
 import { SCAN_MESSAGES } from "@/components/receipt-scanner";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
 import type { PriceBook } from "@/hooks/use-price-book";
 import { suggestSizes } from "@/lib/ai/sizes.functions";
 import type { PriceRecord } from "@/lib/cart/split";
@@ -80,77 +88,73 @@ export function MissingSizes({ prices, book }: { prices: PriceRecord[]; book: Pr
   };
 
   return (
-    <section className="surface-card mb-4 overflow-hidden">
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-        className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left"
-      >
-        <span className="text-sm">
-          <span className="block font-bold">
-            {prices.length} {prices.length === 1 ? "price has" : "prices have"} no pack size
-          </span>
-          <span className="text-muted-foreground">Add them to compare stores</span>
-        </span>
-        <ChevronDown
-          className={`h-5 w-5 shrink-0 transition-transform ${open ? "rotate-180" : ""}`}
-        />
-      </button>
-      {open ? (
-        <div className="space-y-3 border-t border-border p-4">
-          <Button
-            type="button"
-            variant="secondary"
-            className="w-full rounded-full"
-            disabled={busy}
-            onClick={() => void suggest()}
-          >
-            {busy ? (
-              <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-            ) : (
-              <Sparkles className="mr-2 h-4 w-4" />
-            )}
-            {busy ? "Working them out…" : "Suggest the usual sizes"}
-          </Button>
-          <ul className="space-y-3">
-            {shown.map((p) => {
-              const size = sizes[p.id];
-              return (
-                <li key={p.id}>
-                  <p className="flex justify-between gap-3 text-sm">
-                    <span className="min-w-0 truncate font-semibold">{p.itemName}</span>
-                    <span className="shrink-0 text-muted-foreground">
-                      {money(p.price)} • {p.store}
-                    </span>
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <button
+          type="button"
+          aria-label={`${prices.length} ${prices.length === 1 ? "price has" : "prices have"} no pack size`}
+          className="flex h-11 shrink-0 items-center gap-1.5 rounded-full bg-primary-container px-3.5 text-sm font-bold text-primary-container-foreground"
+        >
+          <Ruler className="h-4 w-4" />
+          {prices.length}
+        </button>
+      </DialogTrigger>
+      <DialogContent className="max-h-[88dvh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>Missing pack sizes</DialogTitle>
+          <DialogDescription>Needed to compare stores.</DialogDescription>
+        </DialogHeader>
+        <Button
+          type="button"
+          variant="secondary"
+          className="w-full rounded-full"
+          disabled={busy}
+          onClick={() => void suggest()}
+        >
+          {busy ? (
+            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+          ) : (
+            <Sparkles className="mr-2 h-4 w-4" />
+          )}
+          {busy ? "Working them out…" : "Suggest the usual sizes"}
+        </Button>
+        <ul className="space-y-3">
+          {shown.map((p) => {
+            const size = sizes[p.id];
+            return (
+              <li key={p.id}>
+                <p className="flex justify-between gap-3 text-sm">
+                  <span className="min-w-0 truncate font-semibold">{p.itemName}</span>
+                  <span className="shrink-0 text-muted-foreground">
+                    {money(p.price)} • {p.store}
+                  </span>
+                </p>
+                <div className="mt-1">
+                  <SizeFields
+                    label={p.itemName}
+                    value={size ?? { qty: "", unit: "oz" }}
+                    allowPack={false}
+                    onChange={(v) => setSizes({ ...sizes, [p.id]: { ...v, estimated: false } })}
+                  />
+                </div>
+                {size?.estimated ? (
+                  <p className="mt-1 text-xs font-semibold text-primary">
+                    ≈ Size is an estimate, check the pack
                   </p>
-                  <div className="mt-1">
-                    <SizeFields
-                      label={p.itemName}
-                      value={size ?? { qty: "", unit: "oz" }}
-                      allowPack={false}
-                      onChange={(v) => setSizes({ ...sizes, [p.id]: { ...v, estimated: false } })}
-                    />
-                  </div>
-                  {size?.estimated ? (
-                    <p className="mt-1 text-xs font-semibold text-primary">
-                      ≈ Size is an estimate, check the pack
-                    </p>
-                  ) : null}
-                </li>
-              );
-            })}
-          </ul>
-          <Button
-            className="w-full"
-            size="lg"
-            disabled={!ready.length || saving}
-            onClick={() => void save()}
-          >
-            Save {ready.length} {ready.length === 1 ? "size" : "sizes"}
-          </Button>
-        </div>
-      ) : null}
-    </section>
+                ) : null}
+              </li>
+            );
+          })}
+        </ul>
+        <Button
+          className="w-full"
+          size="lg"
+          disabled={!ready.length || saving}
+          onClick={() => void save()}
+        >
+          Save {ready.length} {ready.length === 1 ? "size" : "sizes"}
+        </Button>
+      </DialogContent>
+    </Dialog>
   );
 }

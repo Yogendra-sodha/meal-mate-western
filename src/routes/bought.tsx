@@ -1,18 +1,26 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { ChevronRight, Search, Settings2 } from "lucide-react";
+import { ArrowDown, Search, Settings2 } from "lucide-react";
 import { useMemo, useState } from "react";
 
 import { PageHeader, Screen } from "@/components/app-shell";
 import { MissingSizes } from "@/components/cart-beta/missing-sizes";
-import { ReceiptUpload } from "@/components/cart-beta/receipt-upload";
+import { useReceiptUploadButton } from "@/components/cart-beta/receipt-upload";
 import { PastShops } from "@/components/past-shops";
+import { StoreBadge } from "@/components/store-badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { usePriceBook } from "@/hooks/use-price-book";
-import { type BoughtItem, type Buy, matchesSearch, purchaseHistory } from "@/lib/cart/history";
+import {
+  type BoughtItem,
+  type Buy,
+  groupByShop,
+  matchesSearch,
+  purchaseHistory,
+} from "@/lib/cart/history";
+import { storeName } from "@/lib/cart/names";
 import type { PriceRecord } from "@/lib/cart/split";
 import { formatAmount, money, perUnit } from "@/lib/cart/units";
-import { formatQty, parseISODate } from "@/lib/planning";
+import { parseISODate } from "@/lib/planning";
 import { useStore } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
@@ -29,15 +37,18 @@ export const Route = createFileRoute("/bought")({
   component: Bought,
 });
 
-/** Shown at first; a search looks through all of them. */
-const PAGE = 40;
+/** Shops shown at first; the rest follow on asking. */
+const PAGE = 8;
 
-const day = (iso: string) =>
-  parseISODate(iso).toLocaleDateString(undefined, {
+function day(iso: string): string {
+  const date = parseISODate(iso);
+  return date.toLocaleDateString(undefined, {
     day: "numeric",
     month: "short",
-    year: "numeric",
+    // Only when it is not the obvious one.
+    ...(date.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }),
   });
+}
 
 const amountOf = (p: PriceRecord) => ({ qty: p.baseQty, unit: p.baseUnit });
 
@@ -57,9 +68,16 @@ function unitPrice(p: PriceRecord): string | null {
   return `${money(per.value)}/${per.label}`;
 }
 
+/**
+ * What was bought, laid out as a statement: a block per shop, and in it one
+ * line per item with the money down the right-hand side. Everything beyond
+ * that is behind a tap on the item.
+ */
 function Bought() {
   const book = usePriceBook();
   const trips = useStore().state.trips;
+  const upload = useReceiptUploadButton(book);
+  const [view, setView] = useState<"items" | "shops">("items");
   const [query, setQuery] = useState("");
   const [store, setStore] = useState("");
   const [limit, setLimit] = useState(PAGE);
@@ -74,57 +92,92 @@ function Bought() {
     return [...count].sort((a, b) => b[1] - a[1]).map(([name]) => name);
   }, [items]);
 
+  const found = items.filter((i) => matchesSearch(i, query));
+  const groups = groupByShop(found, store);
   // Things only ever looked up are left out until searched for: this page is
   // about what was bought.
-  const found = items.filter(
-    (i) =>
-      (i.buys.length > 0 || query.trim() !== "") &&
-      (!store || i.buys.some((b) => b.store === store)) &&
-      matchesSearch(i, query),
+  const lookedUp = query.trim() && !store ? found.filter((i) => !i.buys.length) : [];
+
+  const row = (item: BoughtItem, buy: Buy) => (
+    <ItemRow
+      key={item.key}
+      item={item}
+      buy={buy}
+      open={open === item.key}
+      onToggle={() => setOpen(open === item.key ? null : item.key)}
+    />
   );
-  const shops = book.past.filter((t) => t.store === store);
-  const spent = shops.reduce((n, t) => n + (t.total ?? 0), 0);
 
   return (
     <Screen>
       <PageHeader
         title="Bought"
-        subtitle="Where, when and what it cost"
         action={
-          <Button
-            asChild
-            variant="secondary"
-            size="icon"
-            className="h-11 w-11 rounded-full"
-            aria-label="Household and settings"
-          >
-            <Link to="/pantry">
-              <Settings2 className="h-5 w-5" />
-            </Link>
-          </Button>
+          <div className="flex items-center gap-2">
+            {upload.button}
+            <Button
+              asChild
+              variant="ghost"
+              size="icon"
+              className="h-10 w-10 rounded-full bg-surface-2"
+              aria-label="Household and settings"
+            >
+              <Link to="/pantry">
+                <Settings2 className="h-5 w-5" />
+              </Link>
+            </Button>
+          </div>
         }
       />
+      {upload.below}
 
-      {book.missing || book.loading ? null : (
-        <div className="mb-4">
-          <ReceiptUpload book={book} />
-        </div>
-      )}
-
-      <div className="relative mb-3">
-        <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-        <Input
-          type="search"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          aria-label="Search what was bought"
-          placeholder="Paneer, dhana, tomato…"
-          className="h-12 rounded-full pl-10"
-        />
+      <div
+        role="tablist"
+        aria-label="View"
+        className="mb-3 grid grid-cols-2 gap-1 rounded-full bg-surface-2 p-1"
+      >
+        {(["items", "shops"] as const).map((v) => (
+          <button
+            key={v}
+            type="button"
+            role="tab"
+            aria-selected={view === v}
+            onClick={() => setView(v)}
+            className={cn(
+              "rounded-full py-2 text-sm font-bold capitalize transition-colors",
+              view === v ? "bg-background shadow-sm" : "text-muted-foreground",
+            )}
+          >
+            {v}
+          </button>
+        ))}
       </div>
 
+      {view === "items" ? (
+        <div className="mb-3 flex gap-2">
+          <div className="relative min-w-0 flex-1">
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <Input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              aria-label="Search what was bought"
+              placeholder="Search"
+              className="h-11 rounded-full pl-10"
+            />
+          </div>
+          <MissingSizes prices={book.prices.filter((p) => p.baseUnit === "pack")} book={book} />
+        </div>
+      ) : null}
+
       {stores.length > 1 ? (
-        <div className="mb-4 flex flex-wrap gap-2" role="group" aria-label="Store">
+        // One line that scrolls, out to the screen's edges, rather than a block
+        // that grows a row with every new store.
+        <div
+          role="group"
+          aria-label="Store"
+          className="-mx-4 mb-4 flex gap-2 overflow-x-auto px-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        >
           {["", ...stores].map((s) => (
             <button
               key={s || "all"}
@@ -132,181 +185,202 @@ function Bought() {
               aria-pressed={store === s}
               onClick={() => setStore(s)}
               className={cn(
-                "rounded-full px-3 py-1.5 text-xs font-bold",
+                "flex h-9 shrink-0 items-center gap-1.5 rounded-full border text-xs font-bold",
+                s ? "pl-1.5 pr-3" : "px-4",
                 store === s
-                  ? "bg-primary text-primary-foreground"
-                  : "bg-surface-2 text-muted-foreground",
+                  ? "border-primary bg-primary-container text-primary-container-foreground"
+                  : "border-border text-muted-foreground",
               )}
             >
-              {s || "All stores"}
+              {s ? <StoreBadge store={s} size="sm" /> : null}
+              {s || "All"}
             </button>
           ))}
         </div>
       ) : null}
 
-      {store && shops.length ? (
-        <p className="mb-4 text-sm text-muted-foreground">
-          {shops.length} saved {shops.length === 1 ? "shop" : "shops"} at {store}
-          {spent > 0 ? `, ${money(spent)} in all` : ""}.
-        </p>
-      ) : null}
-
-      <MissingSizes prices={book.prices.filter((p) => p.baseUnit === "pack")} book={book} />
-
-      {book.failed ? (
-        <div className="surface-card mb-4 flex items-center justify-between gap-3 p-4 text-sm">
+      {view === "shops" ? (
+        <PastShops trips={trips.filter((t) => !store || storeName(t.store ?? "") === store)} />
+      ) : book.failed ? (
+        <div className="surface-card flex items-center justify-between gap-3 p-4 text-sm">
           <p>Could not load what was bought.</p>
           <Button size="sm" variant="secondary" onClick={book.retry}>
             Try again
           </Button>
         </div>
-      ) : found.length ? (
-        <ul className="surface-card divide-y divide-border overflow-hidden">
-          {found.slice(0, limit).map((item) => (
-            <li key={item.key}>
-              <ItemEntry
-                item={item}
-                store={store}
-                open={open === item.key}
-                onToggle={() => setOpen(open === item.key ? null : item.key)}
-              />
-            </li>
+      ) : groups.length || lookedUp.length ? (
+        <div className="space-y-3">
+          {groups.slice(0, limit).map((g) => (
+            <section key={`${g.on}|${g.store}`} className="surface-card overflow-hidden">
+              <h2 className="flex items-center gap-2.5 bg-surface-2 px-4 py-2">
+                <StoreBadge store={g.store} />
+                <span className="min-w-0 flex-1 truncate text-sm font-bold">
+                  {g.store || "Store not noted"}
+                </span>
+                <span className="text-xs font-semibold text-muted-foreground">{day(g.on)}</span>
+              </h2>
+              <ul className="divide-y divide-border">
+                {g.entries.map(({ item, buy }) => row(item, buy))}
+              </ul>
+            </section>
           ))}
-        </ul>
+          {lookedUp.length ? (
+            <section className="surface-card overflow-hidden">
+              <h2 className="bg-surface-2 px-4 py-3 text-sm font-bold">Not bought yet</h2>
+              <ul className="divide-y divide-border">
+                {lookedUp.map((item) => {
+                  const seen = item.seen[0]!;
+                  return row(item, { on: seen.seenOn, store: seen.store, paid: seen });
+                })}
+              </ul>
+            </section>
+          ) : null}
+          {groups.length > limit ? (
+            <Button
+              variant="outline"
+              className="w-full rounded-full"
+              onClick={() => setLimit(limit + PAGE)}
+            >
+              Show more
+            </Button>
+          ) : null}
+        </div>
       ) : (
         <p className="surface-card p-6 text-center text-sm text-muted-foreground">
           {book.loading
             ? "Loading…"
             : query || store
-              ? "Nothing bought by that name here."
-              : "Nothing yet. Scan a receipt in Cart beta, or upload old ones above."}
+              ? "Nothing found"
+              : "Scan or upload a receipt to start"}
         </p>
       )}
-      {found.length > limit ? (
-        <Button
-          variant="outline"
-          className="mt-3 w-full rounded-full"
-          onClick={() => setLimit(limit + PAGE)}
-        >
-          Show more ({found.length - limit})
-        </Button>
-      ) : null}
-
-      <PastShops trips={trips} className="mt-5" />
     </Screen>
   );
 }
 
-function ItemEntry({
+/** One item: what it is on the left, what it cost on the right. */
+function ItemRow({
   item,
-  store,
+  buy,
   open,
   onToggle,
 }: {
   item: BoughtItem;
-  /** when set, the summary is of this store's purchases */
-  store: string;
+  buy: Buy;
   open: boolean;
   onToggle: () => void;
 }) {
-  const last = item.buys.find((b) => !store || b.store === store);
-  const best = item.cheapest;
+  const { paid } = buy;
+  const count = countOf(buy);
+  const best = item.compare[0];
+  const cheaper = best && best.store !== buy.store ? best : null;
   return (
-    <>
+    <li>
       <button
         type="button"
         aria-expanded={open}
         onClick={onToggle}
-        className="grid w-full grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3 px-4 py-3 text-left"
+        className="grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-4 py-2.5 text-left"
       >
         <span className="min-w-0">
-          <span className="block truncate font-bold">{item.name}</span>
-          <span className="block truncate text-xs text-muted-foreground">
-            {last
-              ? `${last.store || "Store not noted"} • ${day(last.on)}${
-                  item.buys.length > 1 ? ` • ${item.buys.length} trips` : ""
-                }`
-              : "Not bought, only looked up"}
+          <span className="flex items-center gap-1.5">
+            <span className="truncate font-semibold">{item.name}</span>
+            {count > 1 ? (
+              <span className="shrink-0 rounded-md bg-surface-2 px-1.5 text-xs font-bold text-muted-foreground">
+                ×{count}
+              </span>
+            ) : null}
           </span>
-          {best ? (
-            <span className="block truncate text-xs font-semibold text-primary">
-              Cheapest: {best.store} {unitPrice(best)}
+          {cheaper ? (
+            <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-success/15 py-0.5 pl-0.5 pr-2 text-xs font-bold text-success">
+              <StoreBadge store={cheaper.store} size="sm" />
+              <ArrowDown className="h-3 w-3" aria-hidden />
+              <span className="sr-only">Cheaper at {cheaper.store}: </span>
+              {unitPrice(cheaper)}
             </span>
           ) : null}
         </span>
         <span className="text-right tabular-nums">
-          {last?.paid ? (
-            <>
-              <span className="block font-bold">
-                {money(last.paid.price)}
-                {countOf(last) > 1 ? ` × ${countOf(last)}` : ""}
-              </span>
-              <span className="block text-xs text-muted-foreground">
-                {unitPrice(last.paid) ?? "size?"}
-              </span>
-            </>
+          <span className={cn("block font-bold", !paid && "text-muted-foreground")}>
+            {paid ? money(paid.price) : "—"}
+          </span>
+          {paid && unitPrice(paid) ? (
+            <span className="block text-xs text-muted-foreground">{unitPrice(paid)}</span>
           ) : null}
         </span>
-        <ChevronRight
-          className={cn("h-4 w-4 text-muted-foreground transition-transform", open && "rotate-90")}
-        />
       </button>
-      {open ? (
-        <div className="space-y-3 bg-surface-2 px-4 py-3 text-sm">
-          {item.buys.length ? (
-            <ul className="space-y-2">
-              {item.buys.map((b, i) => (
-                <BuyLine key={i} buy={b} />
-              ))}
-            </ul>
-          ) : null}
-          {item.seen.length ? (
-            <div>
-              <p className="mb-1 text-xs font-bold text-muted-foreground">Seen, not bought</p>
-              <ul className="space-y-2">
-                {item.seen.slice(0, 5).map((p) => (
-                  <BuyLine key={p.id} buy={{ on: p.seenOn, store: p.store, paid: p }} />
-                ))}
-              </ul>
-            </div>
-          ) : null}
-        </div>
-      ) : null}
-    </>
+      {open ? <ItemDetail item={item} /> : null}
+    </li>
   );
 }
 
-function BuyLine({ buy }: { buy: Buy }) {
-  const { paid } = buy;
-  const count = countOf(buy);
+function ItemDetail({ item }: { item: BoughtItem }) {
+  const rate = (p: PriceRecord) => p.price / p.baseQty;
+  const dearest = item.compare.at(-1);
+  // Looked-up prices are already in the bars where they can be compared.
+  const lines = [
+    ...item.buys,
+    ...(item.compare.length
+      ? []
+      : item.seen.map((p): Buy => ({ on: p.seenOn, store: p.store, paid: p }))),
+  ];
   return (
-    <li className="grid grid-cols-[minmax(0,1fr)_auto] gap-3">
-      <span className="min-w-0">
-        <span className="block font-semibold">{buy.store || "Store not noted"}</span>
-        <span className="block truncate text-xs text-muted-foreground">
-          {day(buy.on)}
-          {paid?.printedName ? ` • ${paid.printedName}` : ""}
-        </span>
-      </span>
-      <span className="text-right tabular-nums">
-        {paid ? (
-          <>
-            <span className="block font-semibold">
-              {money(paid.price)}
-              {paid.baseUnit === "pack" ? "" : ` for ${formatAmount(amountOf(paid))}`}
-              {count > 1 ? ` × ${count}` : ""}
-            </span>
-            <span className="block text-xs text-muted-foreground">
-              {unitPrice(paid) ?? "pack size not known"}
-              {count > 1 ? ` • ${money(paid.price * count)} in all` : ""}
-            </span>
-          </>
-        ) : (
-          <span className="text-xs text-muted-foreground">
-            {buy.qty ? formatQty(buy.qty, buy.unit ?? "") : ""}, price not saved
-          </span>
-        )}
-      </span>
-    </li>
+    <div className="space-y-4 bg-surface-2/60 px-4 py-3.5">
+      {dearest ? (
+        <ul className="space-y-1.5" aria-label="Price by store">
+          {item.compare.map((p, i) => (
+            <li
+              key={p.id}
+              className="grid grid-cols-[1.25rem_minmax(0,1fr)_4.75rem] items-center gap-2.5"
+            >
+              <StoreBadge store={p.store} size="sm" />
+              <span className="h-2 overflow-hidden rounded-full bg-border/60">
+                <span
+                  className={cn(
+                    "block h-full rounded-full",
+                    i === 0 ? "bg-success" : "bg-muted-foreground/45",
+                  )}
+                  style={{ width: `${Math.max(4, (rate(p) / rate(dearest)) * 100)}%` }}
+                />
+              </span>
+              <span
+                className={cn(
+                  "text-right text-xs font-bold tabular-nums",
+                  i === 0 ? "text-success" : "text-muted-foreground",
+                )}
+              >
+                <span className="sr-only">{p.store} </span>
+                {unitPrice(p)}
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      <ul className="space-y-2" aria-label="History">
+        {lines.map((buy, i) => {
+          const { paid } = buy;
+          const count = countOf(buy);
+          return (
+            <li
+              key={i}
+              className="grid grid-cols-[1.25rem_4.75rem_minmax(0,1fr)_auto] items-center gap-2.5 text-xs"
+            >
+              <StoreBadge store={buy.store} size="sm" />
+              <span className="font-semibold">
+                <span className="sr-only">{buy.store} </span>
+                {day(buy.on)}
+              </span>
+              <span className="truncate text-muted-foreground">
+                {paid && paid.baseUnit !== "pack" ? formatAmount(amountOf(paid)) : ""}
+                {count > 1 ? ` ×${count}` : ""}
+              </span>
+              <span className="text-right font-bold tabular-nums">
+                {paid ? money(paid.price * count) : "—"}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
   );
 }

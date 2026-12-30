@@ -21,8 +21,8 @@ export interface BoughtItem {
   buys: Buy[];
   /** prices noticed but not paid: flyers, Walmart look-ups, typed ones */
   seen: PriceRecord[];
-  /** the cheapest store now, when two or more can be compared */
-  cheapest?: PriceRecord | undefined;
+  /** each store's latest comparable price, cheapest first; empty below two */
+  compare: PriceRecord[];
   /** the newest date anything is known from */
   latest: string;
 }
@@ -42,7 +42,7 @@ export function purchaseHistory(past: PastBuy[], prices: PriceRecord[]): BoughtI
   const entry = (key: string, name: string) => {
     const held = items.get(key);
     if (held) return held;
-    const made: BoughtItem = { key, name, buys: [], seen: [], latest: "" };
+    const made: BoughtItem = { key, name, buys: [], seen: [], compare: [], latest: "" };
     items.set(key, made);
     return made;
   };
@@ -82,7 +82,7 @@ export function purchaseHistory(past: PastBuy[], prices: PriceRecord[]): BoughtI
     item.buys.sort((a, b) => b.on.localeCompare(a.on));
     item.seen.sort((a, b) => b.seenOn.localeCompare(a.seenOn));
     item.latest = item.buys[0]?.on ?? item.seen[0]?.seenOn ?? "";
-    item.cheapest = cheapestStore(prices, item.key);
+    item.compare = comparable(prices, item.key);
   }
   return [...items.values()].sort(
     (a, b) =>
@@ -92,12 +92,41 @@ export function purchaseHistory(past: PastBuy[], prices: PriceRecord[]): BoughtI
   );
 }
 
-function cheapestStore(prices: PriceRecord[], key: string): PriceRecord | undefined {
+function comparable(prices: PriceRecord[], key: string): PriceRecord[] {
   for (const unit of ["g", "ml", "each"] satisfies BaseUnit[]) {
-    const comparable = latestByStore(prices, key, unit).filter((p) => p.baseUnit === unit);
-    if (comparable.length > 1) return comparable[0];
+    const found = latestByStore(prices, key, unit).filter((p) => p.baseUnit === unit);
+    if (found.length > 1) return found;
   }
-  return undefined;
+  return [];
+}
+
+/** One trip to one store, and the items last bought on it. */
+export interface BoughtGroup {
+  on: string;
+  store: string;
+  entries: { item: BoughtItem; buy: Buy }[];
+}
+
+/**
+ * Items under the shop they were last bought on, newest shop first.
+ *
+ * Each item appears once. With a store given, it is that store's purchases
+ * being asked about, so an item bought elsewhere since still goes by the last
+ * time it was bought there.
+ */
+export function groupByShop(items: BoughtItem[], store = ""): BoughtGroup[] {
+  const groups = new Map<string, BoughtGroup>();
+  for (const item of items) {
+    const buy = item.buys.find((b) => !store || b.store === store);
+    if (!buy) continue;
+    const id = `${buy.on}|${buy.store}`;
+    const group = groups.get(id) ?? { on: buy.on, store: buy.store, entries: [] };
+    group.entries.push({ item, buy });
+    groups.set(id, group);
+  }
+  return [...groups.values()].sort(
+    (a, b) => b.on.localeCompare(a.on) || a.store.localeCompare(b.store),
+  );
 }
 
 /** Finds by any name an item goes by: "dhana" finds coriander leaves. */

@@ -1,4 +1,4 @@
-import { Images, Loader2 } from "lucide-react";
+import { ImagePlus, Images, Loader2, X } from "lucide-react";
 import { useRef, useState } from "react";
 
 import { type PriceReview, PriceReviewDialog } from "@/components/cart-beta/price-review-dialog";
@@ -36,7 +36,7 @@ interface Pending {
  * Each is offered for checking as soon as it is read, while the rest carry on
  * behind it.
  */
-export function ReceiptUpload({ book }: { book: PriceBook }) {
+function useReceiptUpload(book: PriceBook) {
   const input = useRef<HTMLInputElement | null>(null);
   const nextId = useRef(0);
   const [progress, setProgress] = useState<{ at: number; of: number } | null>(null);
@@ -89,9 +89,12 @@ export function ReceiptUpload({ book }: { book: PriceBook }) {
   const current = queue[0];
   const next = () => setQueue((list) => list.slice(1));
 
-  return (
-    <div>
-      {/* No `capture`: that would open the camera instead of the photo library. */}
+  return {
+    progress,
+    note,
+    pick: () => input.current?.click(),
+    input: (
+      // No `capture`: that would open the camera instead of the photo library.
       <input
         ref={input}
         type="file"
@@ -105,12 +108,95 @@ export function ReceiptUpload({ book }: { book: PriceBook }) {
           void run(files);
         }}
       />
+    ),
+    /** what became of the photos, and the check of each; empty when idle */
+    results: (
+      <>
+        {failed.map((f) => (
+          <ScanFailed
+            key={f.id}
+            failed={f}
+            onRetry={(file) => {
+              setFailed((list) => list.filter((x) => x.id !== f.id));
+              void run([file]);
+            }}
+            onDismiss={() => setFailed((list) => list.filter((x) => x.id !== f.id))}
+          />
+        ))}
+
+        {!current && !progress && (saved.receipts || skipped.length) ? (
+          <div
+            role="status"
+            className="mt-2.5 rounded-2xl bg-background p-3 text-sm font-bold text-foreground"
+          >
+            {saved.receipts ? (
+              <div className="flex items-center justify-between gap-3">
+                <p>
+                  ✅ {saved.prices} {saved.prices === 1 ? "price" : "prices"} saved from{" "}
+                  {saved.receipts} {saved.receipts === 1 ? "receipt" : "receipts"}
+                </p>
+                <button
+                  type="button"
+                  aria-label="Dismiss"
+                  onClick={() => setSaved({ receipts: 0, prices: 0 })}
+                  className="grid h-7 w-7 shrink-0 place-items-center text-muted-foreground"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            ) : null}
+            {skipped.length ? (
+              <div className="flex items-center justify-between gap-3">
+                <p>
+                  ⚠️ {skipped.length} {skipped.length === 1 ? "receipt" : "receipts"} not saved
+                </p>
+                <Button
+                  size="sm"
+                  className="rounded-full"
+                  onClick={() => {
+                    setQueue(skipped);
+                    setSkipped([]);
+                  }}
+                >
+                  Review
+                </Button>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
+
+        {current ? (
+          <PriceReviewDialog
+            key={current.id}
+            review={current.review}
+            book={book}
+            onSaved={(count) => {
+              setSaved((s) => ({ receipts: s.receipts + 1, prices: s.prices + count }));
+              next();
+            }}
+            onClose={() => {
+              setSkipped((list) => [...list, current]);
+              next();
+            }}
+          />
+        ) : null}
+      </>
+    ),
+  };
+}
+
+/** The full-width button, for among the other ways to scan. */
+export function ReceiptUpload({ book }: { book: PriceBook }) {
+  const { progress, note, pick, input, results } = useReceiptUpload(book);
+  return (
+    <div>
+      {input}
       <Button
         type="button"
         variant="secondary"
         className="h-11 w-full rounded-full"
         disabled={!!progress}
-        onClick={() => input.current?.click()}
+        onClick={pick}
       >
         {progress ? (
           <Loader2 className="mr-2 h-4 w-4 animate-spin" />
@@ -122,65 +208,53 @@ export function ReceiptUpload({ book }: { book: PriceBook }) {
       <p className="mt-1.5 text-center text-xs text-muted-foreground">
         {note || "Saves prices under the receipt's own date. This week's list is not changed."}
       </p>
-
-      {failed.map((f) => (
-        <ScanFailed
-          key={f.id}
-          failed={f}
-          onRetry={(file) => {
-            setFailed((list) => list.filter((x) => x.id !== f.id));
-            void run([file]);
-          }}
-          onDismiss={() => setFailed((list) => list.filter((x) => x.id !== f.id))}
-        />
-      ))}
-
-      {!current && !progress && (saved.receipts || skipped.length) ? (
-        <div
-          role="status"
-          className="mt-2.5 rounded-2xl bg-background p-3 text-sm font-bold text-foreground"
-        >
-          {saved.receipts ? (
-            <p>
-              ✅ {saved.prices} {saved.prices === 1 ? "price" : "prices"} saved from{" "}
-              {saved.receipts} {saved.receipts === 1 ? "receipt" : "receipts"}
-            </p>
-          ) : null}
-          {skipped.length ? (
-            <div className="flex items-center justify-between gap-3">
-              <p>
-                ⚠️ {skipped.length} {skipped.length === 1 ? "receipt" : "receipts"} not saved
-              </p>
-              <Button
-                size="sm"
-                className="rounded-full"
-                onClick={() => {
-                  setQueue(skipped);
-                  setSkipped([]);
-                }}
-              >
-                Review
-              </Button>
-            </div>
-          ) : null}
-        </div>
-      ) : null}
-
-      {current ? (
-        <PriceReviewDialog
-          key={current.id}
-          review={current.review}
-          book={book}
-          onSaved={(count) => {
-            setSaved((s) => ({ receipts: s.receipts + 1, prices: s.prices + count }));
-            next();
-          }}
-          onClose={() => {
-            setSkipped((list) => [...list, current]);
-            next();
-          }}
-        />
-      ) : null}
+      {results}
     </div>
   );
+}
+
+/**
+ * The same as a round button for a page header, with its progress and results
+ * handed back to go below it.
+ */
+export function useReceiptUploadButton(book: PriceBook) {
+  const { progress, note, pick, input, results } = useReceiptUpload(book);
+  return {
+    button: (
+      <>
+        {input}
+        <Button
+          type="button"
+          size="icon"
+          className="h-10 w-10 rounded-full"
+          disabled={!!progress || book.missing || book.loading}
+          onClick={pick}
+          aria-label="Upload old receipts"
+        >
+          {progress ? (
+            <Loader2 className="h-5 w-5 animate-spin" />
+          ) : (
+            <ImagePlus className="h-5 w-5" />
+          )}
+        </Button>
+      </>
+    ),
+    below: (
+      <div className="mb-3 empty:hidden">
+        {progress ? (
+          <div role="status" className="flex items-center gap-3 text-xs font-bold">
+            <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-surface-2">
+              <span
+                className="block h-full rounded-full bg-primary transition-all"
+                style={{ width: `${((progress.at - 0.5) / progress.of) * 100}%` }}
+              />
+            </span>
+            {progress.at}/{progress.of}
+          </div>
+        ) : null}
+        {note ? <p className="mt-1 text-xs text-muted-foreground">{note}</p> : null}
+        {results}
+      </div>
+    ),
+  };
 }

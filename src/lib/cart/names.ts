@@ -96,6 +96,7 @@ const STORES: [RegExp, string][] = [
   [/patel/i, "Patel Grocery"],
   [/\bjfk\b/i, "JFK Grocery"],
   [/costco/i, "Costco"],
+  [/restaurant\s*de/i, "Restaurant Depot"],
 ];
 
 /** One spelling per store, so "SHOPRITE OF HOBOKEN" files with "ShopRite". */

@@ -12,6 +12,14 @@ function every(days: number): string {
   return `${Math.round(days / 7)} weeks`;
 }
 
+function priceText(n: Nudge & { kind: "price" }): string {
+  const moved = `is ${n.percent > 0 ? "up" : "down"} ${Math.abs(n.percent)}% at ${n.store}`;
+  if (!n.compared) return `${moved}, now ${n.rate}.`;
+  return n.cheapest === n.store
+    ? `${moved}. ${n.percent > 0 ? "Still" : "Now"} the cheapest, ${n.rate}.`
+    : `${moved}. ${n.cheapest} is now cheapest, ${n.rate}.`;
+}
+
 /**
  * Things worth knowing before shopping. Hiding one hides that occurrence: its
  * id carries the date it is about, so next month's reminder is a new one.
@@ -66,7 +74,7 @@ export function NudgeList({
               <span className="font-bold">{n.name}</span>{" "}
               {n.kind === "restock"
                 ? `is usually bought every ${every(n.everyDays)}. It has been ${every(n.sinceDays)}.`
-                : `is ${n.percent > 0 ? "up" : "down"} ${Math.abs(n.percent)}% at ${n.store}, now ${n.now}.`}
+                : priceText(n)}
             </span>
             {n.kind === "restock" ? (
               <Button

@@ -99,6 +99,30 @@ export interface SplitPlan {
   rank: number;
 }
 
+/** A pound, a litre, or one: what stands in for an amount nobody has given. */
+const NOMINAL: [BaseUnit, number][] = [
+  ["g", 453.592],
+  ["ml", 1000],
+  ["each", 1],
+];
+
+/**
+ * What a nominal amount costs at each store, for ranking stores on an item
+ * whose own amount cannot be costed. In whichever unit most stores share.
+ */
+function ratesByStore(prices: PriceRecord[], key: string, stores: string[]): Map<string, number> {
+  let best = new Map<string, number>();
+  for (const [unit, amount] of NOMINAL) {
+    const rates = new Map(
+      latestByStore(prices, key, unit)
+        .filter((p) => p.baseUnit === unit && stores.includes(p.store))
+        .map((p) => [p.store, (p.price / p.baseQty) * amount]),
+    );
+    if (rates.size > best.size) best = rates;
+  }
+  return best;
+}
+
 /**
  * The best plan for each number of stops, one to three.
  *
@@ -129,7 +153,10 @@ export function planSplits(
       const cost = costOf(item.need, p);
       if (cost !== null && all.includes(p.store)) byStore.set(p.store, cost);
     }
-    return byStore;
+    // "1 pack" cannot be costed, but a lower price per pound is still lower.
+    return byStore.size
+      ? { byStore, exact: true }
+      : { byStore: ratesByStore(prices, item.key, all), exact: false };
   });
 
   const build = (chosen: string[]): SplitPlan => {
@@ -140,7 +167,7 @@ export function planSplits(
     let priced = 0;
     let offHabit = 0;
     items.forEach((item, i) => {
-      const known = costs[i]!;
+      const { byStore: known, exact } = costs[i]!;
       let store = item.pinned;
       if (!store) {
         for (const s of chosen) {
@@ -150,9 +177,11 @@ export function planSplits(
       }
       const cost = store ? known.get(store) : undefined;
       if (cost !== undefined) {
-        total += cost;
         score += cost;
-        priced += 1;
+        if (exact) {
+          total += cost;
+          priced += 1;
+        }
       } else if (known.size) score += Math.max(...known.values());
       if (!store && !known.size) {
         const usual = item.usual && all.includes(item.usual) ? item.usual : "";
@@ -160,7 +189,11 @@ export function planSplits(
         else store = usual;
       }
       if (store === undefined) unknown.push(i);
-      assignments.push({ itemId: item.id, store: store ?? "", cost: cost ?? null });
+      assignments.push({
+        itemId: item.id,
+        store: store ?? "",
+        cost: exact ? (cost ?? null) : null,
+      });
     });
     // What this route has no answer for, though another would: habit if that
     // store is on it, or the stop already doing the most.

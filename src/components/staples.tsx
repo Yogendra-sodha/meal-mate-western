@@ -14,7 +14,14 @@ import { Input } from "@/components/ui/input";
 import type { GroceryRow } from "@/hooks/use-grocery-list";
 import { usePriceBook } from "@/hooks/use-price-book";
 import { itemKey } from "@/lib/cart/names";
-import { dueStaples, habitBuys, isOut, isStaple, SUGGESTED_STAPLES } from "@/lib/cart/staples";
+import {
+  dueStaples,
+  habitBuys,
+  isOut,
+  isStaple,
+  SUGGESTED_STAPLES,
+  usualAmount,
+} from "@/lib/cart/staples";
 import { toISODate } from "@/lib/planning";
 import { useStore } from "@/lib/store";
 import type { Category, InventoryItem } from "@/lib/types";
@@ -52,16 +59,7 @@ export function Staples({ rows }: { rows: GroceryRow[] }) {
       toast.success(`${item.name} is already on the list`);
       return;
     }
-    // As much as last time, or a pack where that is not known.
-    const last = buys
-      .filter((b) => itemKey(b.items[0]!.name) === key)
-      .sort((a, b) => b.doneOn.localeCompare(a.doneOn))[0]?.items[0];
-    store.addToCart({
-      name: item.name,
-      qty: last?.qty ?? 1,
-      unit: last?.unit ?? "pack",
-      category: item.category,
-    });
+    store.addToCart({ name: item.name, category: item.category, ...usualAmount(buys, item.name) });
     toast.success(`${item.name} added to the list`);
   };
 

@@ -1,9 +1,10 @@
 import type { Category, InventoryItem } from "@/lib/types";
 
 import { itemKey } from "./names";
-import { purchaseHistory } from "./history";
+import { type Buy, purchaseHistory } from "./history";
 import { type Nudge, type PastBuy, restockNudges } from "./nudges";
 import { daysBetween, type PriceRecord } from "./split";
+import { listAmount, toBase } from "./units";
 
 /**
  * Marks a pantry row as a staple: something kept at home, that is either there
@@ -41,6 +42,34 @@ export const SUGGESTED_STAPLES: { name: string; category: Category }[] = [
   { name: "Coriander-cumin powder", category: "spices" },
 ];
 
+/**
+ * How much a purchase was, in a unit that prices can be compared in.
+ *
+ * The receipt's weight first, then an amount from the list that measures
+ * something. "A pack" is the last resort: it cannot be costed, so an item added
+ * back as one could not be matched to its own prices.
+ */
+function amountBought({ paid, qty, unit }: Buy): { qty: number; unit: string } {
+  if (paid && paid.baseUnit !== "pack")
+    return listAmount({
+      qty: paid.baseQty * (paid.loose ? 1 : paid.count),
+      unit: paid.baseUnit,
+    });
+  if (qty && unit && toBase(qty, unit)) return { qty, unit };
+  return { qty: paid?.count ?? 1, unit: "pack" };
+}
+
+/** What to add when an item is finished: as much as the last time it was measured. */
+export function usualAmount(buys: PastBuy[], name: string): { qty: number; unit: string } {
+  const key = itemKey(name);
+  const mine = buys
+    .filter((b) => itemKey(b.items[0]!.name) === key)
+    .sort((a, b) => b.doneOn.localeCompare(a.doneOn))
+    .map((b) => b.items[0]!);
+  const { qty, unit } = mine.find((i) => i.unit !== "pack") ?? mine[0] ?? { qty: 1, unit: "pack" };
+  return { qty, unit };
+}
+
 /** Every purchase known of, from filed shops and receipts, each counted once. */
 export function habitBuys(past: PastBuy[], prices: PriceRecord[]): PastBuy[] {
   const category = new Map<string, string>();
@@ -52,9 +81,7 @@ export function habitBuys(past: PastBuy[], prices: PriceRecord[]): PastBuy[] {
       items: [
         {
           name: item.name,
-          // Off a receipt all that is certain is that a pack or more was bought.
-          qty: buy.qty || buy.paid?.count || 1,
-          unit: buy.qty ? (buy.unit ?? "") : "pack",
+          ...amountBought(buy),
           category: category.get(item.key) ?? "pantry",
         },
       ],

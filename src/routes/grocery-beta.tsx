@@ -121,6 +121,12 @@ function CartBeta() {
   const oneStop = plans.find((p) => p.stores.length === 1);
   const saving = plan && oneStop && plan !== oneStop ? oneStop.score - plan.score : 0;
 
+  // Prices that can be compared, even where an amount cannot be costed.
+  const keys = new Set(rows.map((r) => itemKey(r.name)));
+  const comparable = book.prices.some(
+    (p) => keys.has(p.itemKey) && p.baseUnit !== "pack" && enabled.includes(p.store),
+  );
+
   const nudges = useMemo(() => {
     const onList = new Set(rows.map((r) => itemKey(r.name)));
     const have = new Set([
@@ -277,7 +283,9 @@ function CartBeta() {
           </h2>
           <p className="mt-0.5 text-sm text-muted-foreground">
             {plan.priced === 0
-              ? "No prices saved yet, so items go where you last bought them. Scan a receipt from each store, or get Walmart prices, to compare."
+              ? comparable
+                ? "Lowest price first. Set an amount like 2 lb to see the cost."
+                : "No prices saved yet, so items go where you last bought them. Scan a receipt from each store, or get Walmart prices, to compare."
               : `About ${money(plan.total)} for the ${plan.priced} of ${rows.length} items with a price there.${
                   saving >= 0.01 ? ` Saves about ${money(saving)} over one stop.` : ""
                 }`}

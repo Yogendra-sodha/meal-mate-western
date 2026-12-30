@@ -109,6 +109,16 @@ export function priceOnLine(line: { name: string; qty: number; unit: string; pri
   };
 }
 
+/** An amount to put on a list, in the units prices are quoted in. */
+export function listAmount({ qty, unit }: Amount): { qty: number; unit: string } {
+  const round = (n: number) => Math.max(0.1, Math.round(n * 10) / 10);
+  if (unit === "g")
+    return qty >= 227 ? { qty: round(qty / 453.592), unit: "lb" } : { qty: Math.round(qty), unit };
+  if (unit === "ml")
+    return qty >= 1000 ? { qty: round(qty / 1000), unit: "L" } : { qty: Math.round(qty), unit };
+  return { qty: Math.max(1, Math.round(qty)), unit: unit === "each" ? "pcs" : "pack" };
+}
+
 /** The unit prices are quoted in for people: per lb, per litre, or each. */
 export function perUnit(price: number, amount: Amount): { value: number; label: string } {
   const each = price / amount.qty;

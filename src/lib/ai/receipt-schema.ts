@@ -59,6 +59,8 @@ export const receiptLineSchema = z.object({
 
 export const parsedReceiptSchema = z.object({
   store: z.string().max(80),
+  /** the date printed on it, yyyy-mm-dd, or "" when none could be read */
+  purchasedOn: z.string().max(10).default(""),
   total: z.number().min(0).max(1000000),
   /**
    * False when no total was printed or it could not be read. The difference
@@ -152,6 +154,7 @@ function normaliseReceipt(raw: unknown, listNames: string[] = []): ParsedReceipt
     store: String(r["store"] ?? "")
       .trim()
       .slice(0, 80),
+    purchasedOn: readDate(r["purchasedOn"]),
     total,
     // A total of zero is not a total, whatever the model claimed.
     totalStated: r["totalStated"] === true && total > 0,
@@ -204,6 +207,23 @@ function mergeDuplicates(lines: ReceiptLine[]): ReceiptLine[] {
  * unknown rather than as an invented amount. Clamping Infinity up to the
  * ceiling instead would put a thousand of something on the list.
  */
+/**
+ * A purchase date that could be one, or "".
+ *
+ * A misread year would file a price where nobody looks for it, or make it the
+ * newest one there is for ever, so a date that is not real, has not happened
+ * yet, or is over ten years old counts as unread. A day of slack covers a
+ * household whose today is not the server's.
+ */
+function readDate(value: unknown): string {
+  const text = String(value ?? "").trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return "";
+  const time = Date.parse(`${text}T00:00:00Z`);
+  if (Number.isNaN(time) || new Date(time).toISOString().slice(0, 10) !== text) return "";
+  const age = (Date.now() - time) / 864e5;
+  return age >= -1 && age <= 3653 ? text : "";
+}
+
 /** Only an aisle the app actually has; anything else files under pantry. */
 function asCategory(value: unknown): Category {
   const id = String(value ?? "")

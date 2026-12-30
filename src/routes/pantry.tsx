@@ -5,7 +5,6 @@ import { toast } from "sonner";
 
 import { PageHeader, Screen } from "@/components/app-shell";
 import { EditedBy } from "@/components/edited-by";
-import { PastShops } from "@/components/past-shops";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/lib/auth";
@@ -16,7 +15,7 @@ import { cn } from "@/lib/utils";
 export const Route = createFileRoute("/pantry")({
   head: () => ({
     meta: [
-      { title: "Pantry & Roommates — Bachelor Dinner Planner" },
+      { title: "Household — Bachelor Dinner Planner" },
       {
         name: "description",
         content:
@@ -69,101 +68,9 @@ function Pantry() {
 
   return (
     <Screen>
-      <PageHeader title="Pantry" subtitle="Anything in stock is deducted from the grocery list" />
+      <PageHeader title="Household" subtitle="Roommates, pantry stock and your data" />
 
-      <section className="surface-card mb-4 p-4">
-        <h2 className="font-bold">Add an item</h2>
-        <div className="mt-3 grid grid-cols-[minmax(0,1fr)_5rem_4.5rem] gap-2">
-          <Input
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="Item"
-            className="h-11"
-          />
-          <Input
-            value={qty}
-            onChange={(e) => setQty(e.target.value)}
-            inputMode="decimal"
-            placeholder="Qty"
-            className="h-11"
-          />
-          <Input
-            value={unit}
-            onChange={(e) => setUnit(e.target.value)}
-            placeholder="kg"
-            className="h-11"
-          />
-        </div>
-        <div className="mt-2 flex flex-wrap gap-2">
-          {CATEGORIES.map((c) => (
-            <button
-              key={c.id}
-              type="button"
-              onClick={() => setCategory(c.id)}
-              className={cn(
-                "rounded-full px-3 py-1.5 text-xs font-bold",
-                category === c.id
-                  ? "bg-primary text-primary-foreground"
-                  : "bg-surface-2 text-muted-foreground",
-              )}
-            >
-              {c.emoji} {c.label}
-            </button>
-          ))}
-        </div>
-        <Button className="mt-3 h-11 w-full rounded-full" onClick={add}>
-          <Plus className="mr-1 h-4 w-4" /> Add to pantry
-        </Button>
-      </section>
-
-      {CATEGORIES.map(({ id, label, emoji }) => {
-        const items = state.inventory.filter((i) => i.category === id);
-        if (!items.length) return null;
-        return (
-          <section key={id} className="surface-card mb-3 overflow-hidden">
-            <h2 className="bg-surface-2 px-4 py-2.5 text-sm font-bold">
-              {emoji} {label}
-            </h2>
-            <ul>
-              {items.map((item) => (
-                <li
-                  key={item.id}
-                  className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 border-b border-border px-4 py-2.5 last:border-0"
-                >
-                  <span className="min-w-0 truncate text-sm font-semibold">
-                    {item.name}
-                    {item.recurring ? (
-                      <span className="ml-2 text-xs font-normal text-muted-foreground">
-                        recurring
-                      </span>
-                    ) : null}
-                    <EditedBy userId={item.updatedBy} className="ml-2 font-normal" />
-                  </span>
-                  <Input
-                    value={String(item.qty)}
-                    inputMode="decimal"
-                    onChange={(e) =>
-                      store.upsertInventory({ ...item, qty: Number(e.target.value) || 0 })
-                    }
-                    className="h-9 w-20 text-right"
-                  />
-                  <span className="w-10 text-xs text-muted-foreground">{item.unit}</span>
-                  <button
-                    type="button"
-                    aria-label={`Remove ${item.name}`}
-                    onClick={() => store.removeInventory(item.id)}
-                    className="col-start-3 row-start-1 hidden"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </section>
-        );
-      })}
-
-      <section className="surface-card mt-6 p-4">
+      <section className="surface-card p-4">
         <h2 className="font-bold">{household?.name ?? "Household"}</h2>
         <p className="mt-1 text-sm text-muted-foreground">
           Share this invite code so roommates can join and see the same plan.
@@ -232,7 +139,103 @@ function Pantry() {
         </Button>
       </section>
 
-      <PastShops trips={store.state.trips} className="mt-5" />
+      <details className="mt-5" open={state.inventory.length > 0}>
+        <summary className="cursor-pointer px-1 py-2 font-bold">Pantry stock</summary>
+        <p className="mb-3 px-1 text-sm text-muted-foreground">
+          Anything in stock is deducted from the grocery list.
+        </p>
+        <section className="surface-card mb-4 p-4">
+          <h2 className="font-bold">Add an item</h2>
+          <div className="mt-3 grid grid-cols-[minmax(0,1fr)_5rem_4.5rem] gap-2">
+            <Input
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Item"
+              className="h-11"
+            />
+            <Input
+              value={qty}
+              onChange={(e) => setQty(e.target.value)}
+              inputMode="decimal"
+              placeholder="Qty"
+              className="h-11"
+            />
+            <Input
+              value={unit}
+              onChange={(e) => setUnit(e.target.value)}
+              placeholder="kg"
+              className="h-11"
+            />
+          </div>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {CATEGORIES.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                onClick={() => setCategory(c.id)}
+                className={cn(
+                  "rounded-full px-3 py-1.5 text-xs font-bold",
+                  category === c.id
+                    ? "bg-primary text-primary-foreground"
+                    : "bg-surface-2 text-muted-foreground",
+                )}
+              >
+                {c.emoji} {c.label}
+              </button>
+            ))}
+          </div>
+          <Button className="mt-3 h-11 w-full rounded-full" onClick={add}>
+            <Plus className="mr-1 h-4 w-4" /> Add to pantry
+          </Button>
+        </section>
+
+        {CATEGORIES.map(({ id, label, emoji }) => {
+          const items = state.inventory.filter((i) => i.category === id);
+          if (!items.length) return null;
+          return (
+            <section key={id} className="surface-card mb-3 overflow-hidden">
+              <h2 className="bg-surface-2 px-4 py-2.5 text-sm font-bold">
+                {emoji} {label}
+              </h2>
+              <ul>
+                {items.map((item) => (
+                  <li
+                    key={item.id}
+                    className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-2 border-b border-border px-4 py-2.5 last:border-0"
+                  >
+                    <span className="min-w-0 truncate text-sm font-semibold">
+                      {item.name}
+                      {item.recurring ? (
+                        <span className="ml-2 text-xs font-normal text-muted-foreground">
+                          recurring
+                        </span>
+                      ) : null}
+                      <EditedBy userId={item.updatedBy} className="ml-2 font-normal" />
+                    </span>
+                    <Input
+                      value={String(item.qty)}
+                      inputMode="decimal"
+                      onChange={(e) =>
+                        store.upsertInventory({ ...item, qty: Number(e.target.value) || 0 })
+                      }
+                      className="h-9 w-20 text-right"
+                    />
+                    <span className="w-10 text-xs text-muted-foreground">{item.unit}</span>
+                    <button
+                      type="button"
+                      aria-label={`Remove ${item.name}`}
+                      onClick={() => store.removeInventory(item.id)}
+                      className="col-start-3 row-start-1 hidden"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          );
+        })}
+      </details>
 
       <Button variant="outline" className="mt-4 h-12 w-full rounded-full" onClick={exportData}>
         <Download className="mr-2 h-4 w-4" /> Export all data (JSON)

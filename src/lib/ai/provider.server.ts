@@ -630,6 +630,110 @@ export function getImageProvider(prefer: ImageProviderChoice = "gemini"): ImageP
   return getImageProviders(prefer)[0] ?? null;
 }
 
+/** True when some model is configured that can answer in text. */
+export const hasTextModel = () =>
+  Boolean(
+    process.env["AI_API_KEY"] ?? process.env["OPENAI_API_KEY"] ?? process.env["GEMINI_API_KEY"],
+  );
+
+/**
+ * One JSON answer to a plain question, from whichever model answers first.
+ *
+ * For small jobs with a shape of their own. The recipe provider is bound to
+ * the recipe schema, and the image ones to a photo.
+ */
+export async function completeJson(system: string, user: string): Promise<CompletionResult> {
+  const openAiKey = process.env["AI_API_KEY"] ?? process.env["OPENAI_API_KEY"];
+  const geminiKey = process.env["GEMINI_API_KEY"];
+  let failure: unknown = new Error("No model is configured");
+  if (openAiKey) {
+    try {
+      return await openAiJson(openAiKey, system, user);
+    } catch (error) {
+      failure = error;
+      console.warn("[ai] text model failed, trying Gemini:", (error as Error).message);
+    }
+  }
+  if (geminiKey) return geminiJson(geminiKey, system, user);
+  throw failure;
+}
+
+async function openAiJson(key: string, system: string, user: string): Promise<CompletionResult> {
+  const base = process.env["AI_BASE_URL"] ?? "https://api.openai.com/v1";
+  const model = process.env["AI_MODEL"] ?? "gpt-5.6-luna";
+  const response = await fetchWithTimeout(
+    `${base.replace(/\/$/, "")}/chat/completions`,
+    {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
+      body: JSON.stringify({
+        model,
+        max_completion_tokens: MAX_OUTPUT_TOKENS,
+        messages: [
+          { role: "system", content: system },
+          { role: "user", content: user },
+        ],
+        response_format: { type: "json_object" },
+      }),
+    },
+    IMAGE_TIMEOUT_MS,
+  );
+  if (!response.ok) throw await providerError(response);
+  const body = (await response.json()) as {
+    model?: string;
+    choices?: { message?: { content?: string }; finish_reason?: string }[];
+    usage?: { prompt_tokens?: number; completion_tokens?: number };
+  };
+  return {
+    text: body.choices?.[0]?.message?.content ?? "",
+    finishReason: body.choices?.[0]?.finish_reason ?? "",
+    model: body.model ?? model,
+    promptTokens: body.usage?.prompt_tokens ?? 0,
+    completionTokens: body.usage?.completion_tokens ?? 0,
+  };
+}
+
+async function geminiJson(key: string, system: string, user: string): Promise<CompletionResult> {
+  const base = process.env["GEMINI_BASE_URL"] ?? "https://generativelanguage.googleapis.com";
+  const model = GEMINI_VIDEO_MODELS[0]!;
+  const response = await fetchWithTimeout(
+    `${base.replace(/\/$/, "")}/v1beta/models/${model}:generateContent`,
+    {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-goog-api-key": key },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: system }] },
+        contents: [{ role: "user", parts: [{ text: user }] }],
+        generationConfig: {
+          responseMimeType: "application/json",
+          maxOutputTokens: MAX_OUTPUT_TOKENS,
+        },
+      }),
+    },
+    IMAGE_TIMEOUT_MS,
+  );
+  if (!response.ok) throw await providerError(response);
+  const body = (await response.json()) as {
+    candidates?: { content?: { parts?: { text?: string }[] }; finishReason?: string }[];
+    usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
+  };
+  const candidate = body.candidates?.[0];
+  return {
+    text: (candidate?.content?.parts ?? []).map((p) => p.text ?? "").join(""),
+    finishReason: geminiFinishReason(candidate?.finishReason),
+    model,
+    promptTokens: body.usageMetadata?.promptTokenCount ?? 0,
+    completionTokens: body.usageMetadata?.candidatesTokenCount ?? 0,
+  };
+}
+
+async function providerError(response: Response): Promise<Error> {
+  return Object.assign(new Error(`Model provider returned ${response.status}`), {
+    status: response.status,
+    detail: readProviderMessage(await response.text()),
+  });
+}
+
 /**
  * Digs the human-readable part out of a provider's error body.
  *

@@ -437,6 +437,10 @@ the current one: ticking an item in either ticks it in both.
   every store a WhatsApp list.
 - **Notes** — what is due to be bought again, and prices that moved 10% or more.
 
+The **Bought** tab (`/bought`) looks up anything bought: where, when and at what
+price. It joins filed shops with scanned receipts, in `src/lib/cart/history.ts`.
+Household settings and pantry stock are behind its top-right button.
+
 Needs `supabase/migrations/20261229090000_cart_beta_prices.sql`. Until it is run
 the page works as a plain list and says what is missing.
 

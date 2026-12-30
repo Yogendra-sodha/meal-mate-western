@@ -33,6 +33,8 @@ export interface ScannedReceipt {
   extras: ReceiptLine[];
   /** every line as printed, before repeats are folded together */
   printed: ReceiptLine[];
+  /** the date on the receipt, or "" when it could not be read */
+  purchasedOn: string;
   lineCount: number;
 }
 
@@ -100,6 +102,7 @@ export function ReceiptScanner({
         matched,
         extras: rest,
         printed: receipt.printed,
+        purchasedOn: receipt.purchasedOn,
         lineCount: receipt.lines.length,
       });
 

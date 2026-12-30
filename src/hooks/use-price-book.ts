@@ -34,6 +34,8 @@ export interface NewPrice {
   amount: Amount;
   loose: boolean;
   source: "receipt" | "flyer" | "manual";
+  /** when it was seen, for anything but today */
+  seenOn?: string;
 }
 
 export interface WalmartPick {
@@ -55,17 +57,21 @@ export function toPrice({ name, match, size }: WalmartPick): NewPrice {
   };
 }
 
-/** Ids of size-less prices that a sized one, same item, store and price, replaces. */
+/** Ids of size-less prices that a sized one replaces: same item, store, day and price. */
 function unsizedTwins(
   prices: PriceRecord[],
-  sized: { item_name: string; store: string; price: number }[],
+  sized: { item_name: string; store: string; price: number; seen_on: string }[],
 ): string[] {
   return prices
     .filter(
       (p) =>
         p.baseUnit === "pack" &&
         sized.some(
-          (s) => s.store === p.store && s.price === p.price && itemKey(s.item_name) === p.itemKey,
+          (s) =>
+            s.store === p.store &&
+            s.seen_on === p.seenOn &&
+            s.price === p.price &&
+            itemKey(s.item_name) === p.itemKey,
         ),
     )
     .map((p) => p.id);
@@ -134,7 +140,7 @@ async function loadBook(householdId: string): Promise<Book> {
     // More than the store keeps in hand: a monthly habit takes months to show.
     supabase
       .from("shopping_trips")
-      .select("done_on, store, items")
+      .select("done_on, store, total, items")
       .eq("household_id", householdId)
       .order("done_on", { ascending: false })
       .limit(80),
@@ -143,6 +149,7 @@ async function loadBook(householdId: string): Promise<Book> {
   const past: PastBuy[] = (trips.data ?? []).map((t) => ({
     doneOn: t.done_on,
     ...(t.store ? { store: storeName(t.store) } : {}),
+    ...(t.total !== null ? { total: Number(t.total) } : {}),
     items: (t.items ?? []) as unknown as PastBuy["items"],
   }));
 
@@ -241,12 +248,12 @@ export function usePriceBook() {
         base_qty: e.amount.qty,
         base_unit: e.amount.unit,
         loose: e.loose,
-        seen_on: today,
+        seen_on: e.seenOn ?? today,
         source: e.source,
       });
       for (const e of entries) {
         const row = toRow(e);
-        const id = `${row.item_key}|${row.store}|${row.base_unit}`;
+        const id = `${row.item_key}|${row.store}|${row.base_unit}|${row.seen_on}`;
         const held = rows.get(id);
         if (!held || row.price / row.base_qty < held.price / held.base_qty) rows.set(id, row);
       }
@@ -273,6 +280,22 @@ export function usePriceBook() {
   const actions = useMemo(
     () => ({
       savePrices,
+      /** gives prices saved without a pack size the size they were missing */
+      saveSizes: async (sized: { price: PriceRecord; amount: Amount }[]) => {
+        const results = await Promise.all(
+          sized.map(async ({ price, amount }) => {
+            const { error } = await supabase
+              .from("item_prices")
+              .update({ base_qty: amount.qty, base_unit: amount.unit })
+              .eq("id", price.id);
+            // That day's price is already there with its size: a second scan of
+            // the receipt beat this to it, and this copy has nothing to add.
+            if (error?.code !== "23505") return error;
+            return (await supabase.from("item_prices").delete().eq("id", price.id)).error;
+          }),
+        );
+        return settle(results.find((e) => e !== null) ?? null, "the sizes");
+      },
       removePrice: async (id: string) => {
         const { error } = await supabase.from("item_prices").delete().eq("id", id);
         return settle(error, "that change");

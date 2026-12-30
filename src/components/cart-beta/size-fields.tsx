@@ -9,6 +9,12 @@ export interface SizeText {
 
 const UNITS = ["g", "kg", "lb", "oz", "ml", "L", "fl oz", "gal", "each", "pack"];
 
+/** A unit a model named, as this field spells it, or undefined when it is not one. */
+export function likelyUnit(unit: string): string | undefined {
+  const u = unit.toLowerCase().trim();
+  return UNITS.find((known) => known !== "pack" && known.toLowerCase() === u);
+}
+
 /** Null when what is typed is not a size: empty, zero, or not a number. */
 export function readSize({ qty, unit }: SizeText): Amount | null {
   const n = Number(qty);

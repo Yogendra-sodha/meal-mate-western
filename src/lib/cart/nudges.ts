@@ -5,6 +5,8 @@ import { perUnit } from "./units";
 export interface PastBuy {
   doneOn: string;
   store?: string | undefined;
+  /** the bill, when it was noted */
+  total?: number | undefined;
   items: { name: string; qty: number; unit: string; category: string }[];
 }
 

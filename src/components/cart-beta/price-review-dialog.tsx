@@ -1,7 +1,13 @@
 import { useState } from "react";
 import { toast } from "sonner";
 
-import { readSize, SizeFields, sizeText, type SizeText } from "@/components/cart-beta/size-fields";
+import {
+  likelyUnit,
+  readSize,
+  SizeFields,
+  sizeText,
+  type SizeText,
+} from "@/components/cart-beta/size-fields";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -17,11 +23,14 @@ import type { ReceiptLine } from "@/lib/ai/receipt-schema";
 import { storeName } from "@/lib/cart/names";
 import type { PriceRecord } from "@/lib/cart/split";
 import { money, perUnit, priceOnLine } from "@/lib/cart/units";
+import { toISODate } from "@/lib/planning";
 
 export interface PriceReview {
   source: "receipt" | "flyer";
   store: string;
   lines: ReceiptLine[];
+  /** the date it is from, "" when it could not be read; absent for today */
+  date?: string;
 }
 
 interface Entry {
@@ -48,9 +57,6 @@ const FIELD_UNIT: Record<string, string> = {
   l: "L",
 };
 
-/** The units the model may estimate in, as the size field offers them. */
-const LIKELY_UNITS = ["oz", "fl oz", "lb", "g", "kg", "ml", "L", "gal", "each"];
-
 /**
  * A pack size for a line that prints none: what this store's same product was
  * confirmed as last time, or failing that what the model thinks is usual.
@@ -70,7 +76,7 @@ function fillSize(
   );
   if (before)
     return { size: sizeText({ qty: before.baseQty, unit: before.baseUnit }), guess: "remembered" };
-  const unit = LIKELY_UNITS.find((u) => u.toLowerCase() === line.likelyUnit.toLowerCase());
+  const unit = likelyUnit(line.likelyUnit);
   return unit && line.likelySize > 0
     ? { size: { qty: String(line.likelySize), unit }, guess: "estimated" }
     : null;
@@ -111,6 +117,8 @@ export function PriceReviewDialog({
   onClose: () => void;
 }) {
   const [store, setStore] = useState(storeName(review.store));
+  const today = toISODate(new Date());
+  const [date, setDate] = useState(review.date ?? today);
   const [saving, setSaving] = useState(false);
   const [entries, setEntries] = useState<Entry[]>(() =>
     review.lines
@@ -130,6 +138,10 @@ export function PriceReviewDialog({
       toast.error("Which store is this from?");
       return;
     }
+    if (!date || date > today) {
+      toast.error("What date is on the receipt?");
+      return;
+    }
     const prices = kept.flatMap((e) => {
       const price = Number(e.price);
       const amount = readSize(e.size);
@@ -143,6 +155,7 @@ export function PriceReviewDialog({
               amount,
               loose: e.loose,
               source: review.source,
+              seenOn: date,
             },
           ]
         : [];
@@ -189,6 +202,24 @@ export function PriceReviewDialog({
             ))}
           </datalist>
         </div>
+
+        {review.source === "receipt" ? (
+          <div className="space-y-1.5">
+            <Label htmlFor="review-date">Bought on</Label>
+            <Input
+              id="review-date"
+              type="date"
+              max={today}
+              value={date}
+              onChange={(e) => setDate(e.target.value)}
+            />
+            {date ? null : (
+              <p className="text-xs font-semibold text-primary">
+                The date could not be read. Set it, so the price is filed in the right place.
+              </p>
+            )}
+          </div>
+        ) : null}
 
         {entries.length ? (
           <ul className="space-y-2">

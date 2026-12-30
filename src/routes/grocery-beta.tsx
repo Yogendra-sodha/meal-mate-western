@@ -8,6 +8,7 @@ import { FlyerScanner } from "@/components/cart-beta/flyer-scanner";
 import { ItemDialog } from "@/components/cart-beta/item-dialog";
 import { NudgeList } from "@/components/cart-beta/nudge-list";
 import { PriceReviewDialog, type PriceReview } from "@/components/cart-beta/price-review-dialog";
+import { ReceiptUpload } from "@/components/cart-beta/receipt-upload";
 import { StoreActions } from "@/components/cart-beta/store-actions";
 import { WalmartPrices } from "@/components/cart-beta/walmart-prices";
 import { StoresDialog } from "@/components/cart-beta/stores-dialog";
@@ -133,7 +134,13 @@ function CartBeta() {
     setOutcome(null);
     const added = await list.applyReceipt(result);
     if (!book.missing && result.printed.some((l) => l.price > 0))
-      setReview({ source: "receipt", store: result.store, lines: result.printed });
+      setReview({
+        source: "receipt",
+        store: result.store,
+        lines: result.printed,
+        // Just scanned at the shop, so today is a fair guess where none was read.
+        date: result.purchasedOn || today,
+      });
     return added;
   };
 
@@ -188,6 +195,7 @@ function CartBeta() {
           onScanned={onReceipt}
           label="Scan a receipt, remember prices"
         />
+        {book.missing ? null : <ReceiptUpload book={book} />}
         {book.missing ? null : (
           <FlyerScanner
             listNames={names}

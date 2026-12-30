@@ -1,5 +1,5 @@
 import { Link, useRouterState } from "@tanstack/react-router";
-import { CalendarDays, ChefHat, Home, ShoppingCart, Package } from "lucide-react";
+import { CalendarDays, ChefHat, Home, ReceiptText, ShoppingCart } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { cn } from "@/lib/utils";
@@ -9,7 +9,7 @@ const NAV = [
   { to: "/planner", label: "Week", icon: CalendarDays },
   { to: "/grocery", label: "Grocery", icon: ShoppingCart },
   { to: "/recipes", label: "Recipes", icon: ChefHat },
-  { to: "/pantry", label: "Pantry", icon: Package },
+  { to: "/bought", label: "Bought", icon: ReceiptText },
 ] as const;
 
 export function BottomNav() {

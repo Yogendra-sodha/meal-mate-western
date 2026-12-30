@@ -46,6 +46,13 @@ export const receiptLineSchema = z.object({
   cleanName: z.string().max(80).default(""),
   /** which aisle it belongs under, so an added item files itself */
   category: z.enum(categoryIds).default("pantry"),
+  /**
+   * The model's estimate of what one pack holds, from knowing the product, for
+   * a line that prints no size. 0 when it has none. Never read off the paper,
+   * so it is only ever offered to a person to check.
+   */
+  likelySize: z.number().min(0).max(100000).default(0),
+  likelyUnit: z.string().max(10).default(""),
   /** how many receipt lines were merged into this one */
   mergedFrom: z.number().int().min(1).default(1),
 });
@@ -129,6 +136,10 @@ function normaliseReceipt(raw: unknown, listNames: string[] = []): ParsedReceipt
           .trim()
           .slice(0, 80) || name,
       category: asCategory(line["category"]),
+      likelySize: clamp(line["likelySize"], 0, 100000),
+      likelyUnit: String(line["likelyUnit"] ?? "")
+        .trim()
+        .slice(0, 10),
       mergedFrom: 1,
     });
     if (lines.length >= 120) break;

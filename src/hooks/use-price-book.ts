@@ -55,6 +55,22 @@ export function toPrice({ name, match, size }: WalmartPick): NewPrice {
   };
 }
 
+/** Ids of size-less prices that a sized one, same item, store and price, replaces. */
+function unsizedTwins(
+  prices: PriceRecord[],
+  sized: { item_name: string; store: string; price: number }[],
+): string[] {
+  return prices
+    .filter(
+      (p) =>
+        p.baseUnit === "pack" &&
+        sized.some(
+          (s) => s.store === p.store && s.price === p.price && itemKey(s.item_name) === p.itemKey,
+        ),
+    )
+    .map((p) => p.id);
+}
+
 const DEFAULT_STORES: StoreSetting[] = [
   "Patel Grocery",
   "JFK Grocery",
@@ -140,7 +156,9 @@ async function loadBook(householdId: string): Promise<Book> {
     past,
     prices: (prices.data ?? []).map((p) => ({
       id: p.id,
-      itemKey: p.item_key,
+      // Worked out afresh, so a name the app learns later also finds the prices
+      // saved before it knew.
+      itemKey: itemKey(p.item_name),
       itemName: p.item_name,
       printedName: p.printed_name,
       store: p.store,
@@ -203,6 +221,7 @@ export function usePriceBook() {
   );
 
   const prefs = query.data?.prefs;
+  const known = query.data?.prices;
 
   const savePrices = useCallback(
     async (entries: NewPrice[]) => {
@@ -234,9 +253,21 @@ export function usePriceBook() {
       const { error } = await supabase.from("item_prices").upsert([...rows.values()], {
         onConflict: "household_id,item_key,store,seen_on,base_unit",
       });
-      return settle(error, "the prices");
+      if (error) return settle(error, "the prices");
+      // The same purchase saved earlier without its size, now that it has one.
+      const replaced = unsizedTwins(
+        known ?? [],
+        [...rows.values()].filter((r) => r.base_unit !== "pack"),
+      );
+      if (!replaced.length) return settle(null, "the prices");
+      const { error: tidy } = await supabase
+        .from("item_prices")
+        .delete()
+        .eq("household_id", hid)
+        .in("id", replaced);
+      return settle(tidy, "the prices");
     },
-    [hid, settle],
+    [hid, settle, known],
   );
 
   const actions = useMemo(

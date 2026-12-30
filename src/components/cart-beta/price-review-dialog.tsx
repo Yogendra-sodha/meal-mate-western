@@ -15,6 +15,7 @@ import { Label } from "@/components/ui/label";
 import type { PriceBook } from "@/hooks/use-price-book";
 import type { ReceiptLine } from "@/lib/ai/receipt-schema";
 import { storeName } from "@/lib/cart/names";
+import type { PriceRecord } from "@/lib/cart/split";
 import { money, perUnit, priceOnLine } from "@/lib/cart/units";
 
 export interface PriceReview {
@@ -30,6 +31,8 @@ interface Entry {
   size: SizeText;
   loose: boolean;
   keep: boolean;
+  /** where a size came from when the paper did not give one */
+  guess?: "remembered" | "estimated" | undefined;
 }
 
 /** A till's spelling of a weight, as the size field offers it. */
@@ -45,7 +48,35 @@ const FIELD_UNIT: Record<string, string> = {
   l: "L",
 };
 
-function toEntry(line: ReceiptLine): Entry {
+/** The units the model may estimate in, as the size field offers them. */
+const LIKELY_UNITS = ["oz", "fl oz", "lb", "g", "kg", "ml", "L", "gal", "each"];
+
+/**
+ * A pack size for a line that prints none: what this store's same product was
+ * confirmed as last time, or failing that what the model thinks is usual.
+ */
+function fillSize(
+  line: ReceiptLine,
+  store: string,
+  prices: PriceRecord[],
+): Pick<Entry, "size" | "guess"> | null {
+  const printed = line.name.toLowerCase().trim();
+  const before = prices.find(
+    (p) =>
+      p.store === store &&
+      !p.loose &&
+      p.baseUnit !== "pack" &&
+      p.printedName.toLowerCase().trim() === printed,
+  );
+  if (before)
+    return { size: sizeText({ qty: before.baseQty, unit: before.baseUnit }), guess: "remembered" };
+  const unit = LIKELY_UNITS.find((u) => u.toLowerCase() === line.likelyUnit.toLowerCase());
+  return unit && line.likelySize > 0
+    ? { size: { qty: String(line.likelySize), unit }, guess: "estimated" }
+    : null;
+}
+
+function toEntry(line: ReceiptLine, store: string, prices: PriceRecord[]): Entry {
   const { price, amount, loose } = priceOnLine(line);
   // A weighed line reads as the till printed it, not as grams.
   const unit = loose ? FIELD_UNIT[line.unit.toLowerCase().replace(/\./g, "").trim()] : undefined;
@@ -56,6 +87,7 @@ function toEntry(line: ReceiptLine): Entry {
     size: unit ? { qty: String(line.qty), unit } : sizeText(amount),
     loose,
     keep: true,
+    ...(amount.unit === "pack" ? fillSize(line, store, prices) : null),
   };
 }
 
@@ -81,13 +113,17 @@ export function PriceReviewDialog({
   const [store, setStore] = useState(storeName(review.store));
   const [saving, setSaving] = useState(false);
   const [entries, setEntries] = useState<Entry[]>(() =>
-    review.lines.filter((l) => l.price > 0).map(toEntry),
+    review.lines
+      .filter((l) => l.price > 0)
+      .map((l) => toEntry(l, storeName(review.store), book.prices)),
   );
 
   const patch = (i: number, p: Partial<Entry>) =>
     setEntries((list) => list.map((e, j) => (j === i ? { ...e, ...p } : e)));
 
   const kept = entries.filter((e) => e.keep);
+  const estimated = kept.filter((e) => e.guess === "estimated").length;
+  const unsized = kept.filter((e) => e.size.unit === "pack").length;
 
   const save = async () => {
     if (!store.trim()) {
@@ -128,8 +164,13 @@ export function PriceReviewDialog({
         <DialogHeader>
           <DialogTitle>Remember these prices?</DialogTitle>
           <DialogDescription>
-            Check them against the {review.source}. Add a pack size where it says “size?”, or that
-            price can be shown but not compared.
+            Check them against the {review.source}.
+            {estimated
+              ? ` It did not print ${estimated} pack ${estimated === 1 ? "size" : "sizes"}, so those are estimates: fix any that differ from the pack.`
+              : ""}
+            {unsized
+              ? ` ${unsized} still ${unsized === 1 ? "says" : "say"} “size?” and cannot be compared until you add one.`
+              : ""}
           </DialogDescription>
         </DialogHeader>
 
@@ -185,9 +226,16 @@ export function PriceReviewDialog({
                       <SizeFields
                         label={e.name}
                         value={e.size}
-                        onChange={(size) => patch(i, { size })}
+                        onChange={(size) => patch(i, { size, guess: undefined })}
                       />
                     </div>
+                  ) : null}
+                  {e.keep && e.guess ? (
+                    <p className="mt-1.5 text-xs font-semibold text-primary">
+                      {e.guess === "estimated"
+                        ? "≈ Size is an estimate, check the pack"
+                        : "✓ Same size as last time"}
+                    </p>
                   ) : null}
                   <p className="mt-1.5 truncate text-xs text-muted-foreground">
                     {e.printed}
